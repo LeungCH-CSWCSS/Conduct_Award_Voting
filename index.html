@@ -439,6 +439,7 @@
       }
 
       function getEffectiveWeight(record) {
+        if (Number(record?.weight) === 1 || Number(record?.weight) === 2) return Number(record.weight);
         if (!record) return 1;
         const lessons = extractLessonsPerCycle(record);
         if (lessons !== null && lessons >= MIN_LESSONS_FOR_WEIGHT_2) return 2;
