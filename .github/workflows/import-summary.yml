@@ -1,1 +1,39 @@
+name: Import Summary JSON
 
+on:
+  workflow_dispatch:
+    inputs:
+      json_path:
+        description: "Path to summary JSON file"
+        required: true
+        default: "docs/summary.json"
+        type: string
+      mode:
+        description: "Import mode (upsert or replace)"
+        required: true
+        default: "upsert"
+        type: choice
+        options:
+          - upsert
+          - replace
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate and import summary.json
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          JSON_PATH: ${{ inputs.json_path }}
+          IMPORT_MODE: ${{ inputs.mode }}
+        run: node scripts/import-summary.mjs
