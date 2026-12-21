@@ -77,14 +77,51 @@ const studentsPayload = students.map((s) => ({
   eligible: Boolean(s.eligible),
 }));
 
-const teacherClassesPayload = teacherWeights.map((t) => ({
-  teacher_code: String(t.teacher).trim(),
-  class_code: String(t.class).replace(/^F\./i, "").trim(),
-  is_ct: Boolean(t.is_ct),
-  max_lesson: Number(t.max_lesson || 0),
-  weight: Number(t.weight || 1),
-  subjects: t.subjects || "",
-}));
+// 改用 Map 去除重複的 (teacher_code, class_code)
+const teacherClassesMap = new Map();
+
+for (const t of teacherWeights) {
+  const teacher_code = String(t.teacher).trim();
+  const class_code = String(t.class).replace(/^F\./i, "").trim();
+  const key = `${teacher_code}::${class_code}`;
+
+  const item = {
+    teacher_code,
+    class_code,
+    is_ct: Boolean(t.is_ct),
+    max_lesson: Number(t.max_lesson || 0),
+    weight: Number(t.weight || 1),
+    subjects: t.subjects || "",
+  };
+
+  if (teacherClassesMap.has(key)) {
+    const existing = teacherClassesMap.get(key);
+    console.warn(`[警告] 發現重複教師班別，已合併：${teacher_code} - ${class_code}`);
+
+    // 合併策略：is_ct 取 OR、max_lesson/weight 取最大值、subjects 合併不重複字串
+    const mergedSubjects = Array.from(
+      new Set(
+        [existing.subjects, item.subjects]
+          .flatMap((s) => String(s).split(/[,，/]/))
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    ).join(", ");
+
+    teacherClassesMap.set(key, {
+      ...existing,
+      is_ct: existing.is_ct || item.is_ct,
+      max_lesson: Math.max(existing.max_lesson, item.max_lesson),
+      weight: Math.max(existing.weight, item.weight),
+      subjects: mergedSubjects,
+    });
+  } else {
+    teacherClassesMap.set(key, item);
+  }
+}
+
+const teacherClassesPayload = Array.from(teacherClassesMap.values());
+console.log(`教師權重去重後筆數：${teacherClassesPayload.length}`);
 
 if (IMPORT_MODE === "replace") {
   await clearTable("teacher_classes", "teacher_code");
