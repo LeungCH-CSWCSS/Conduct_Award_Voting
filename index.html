@@ -103,6 +103,15 @@
         gap: 8px;
         align-items: center;
       }
+      .preview-roster-box {
+        margin-top: 12px;
+        padding: 12px 14px;
+        border-radius: 8px;
+        background: #f9fafb;
+        border: 1px solid #e5e7eb;
+        font-size: 13px;
+        line-height: 1.6;
+      }
     </style>
   </head>
   <body>
@@ -202,7 +211,9 @@
             </select>
           </div>
 
-          <button id="btn-submit" disabled>Save Votes for This Class</button>
+          <div id="preview-roster-box" class="preview-roster-box hidden"></div>
+
+          <button id="btn-submit" disabled style="margin-top: 12px;">Save Votes for This Class</button>
           <p id="message" style="margin-top: 12px;"></p>
         </div>
 
@@ -300,7 +311,7 @@
 
       let currentUser = null;
       let isAdmin = false;
-      let previewTeacherCode = null; // Admin-only read-only teacher_code override
+      let previewTeacherCode = null;
       let detectedTeacherCode = null;
       let allTeacherClasses = [];
       let myTeacherClasses = [];
@@ -331,6 +342,7 @@
       const btnExitPreview = document.getElementById("btn-exit-preview");
       const previewStatusText = document.getElementById("preview-status-text");
       const previewReadonlyBanner = document.getElementById("preview-readonly-banner");
+      const previewRosterBox = document.getElementById("preview-roster-box");
 
       const tabVote = document.getElementById("tab-vote");
       const tabAdmin = document.getElementById("tab-admin");
@@ -362,12 +374,24 @@
         return String(val ?? "").trim().toLowerCase();
       }
 
+      function normClassCode(val) {
+        return String(val ?? "")
+          .trim()
+          .toLowerCase()
+          .replace(/^f\.\s*/, "")
+          .replace(/\s+/g, "");
+      }
+
       function normGroupKey(val) {
         return String(val ?? "")
           .trim()
           .toLowerCase()
           .replace(/\./g, "")
           .replace(/\s+/g, " ");
+      }
+
+      function isEligibleStudent(s) {
+        return s.eligible !== false && String(s.eligible ?? "").toLowerCase() !== "false";
       }
 
       function getStudentByCode(code) {
@@ -485,6 +509,7 @@
           adminPreviewCard.classList.add("hidden");
           previewBadge.classList.add("hidden");
           previewReadonlyBanner.classList.add("hidden");
+          previewRosterBox.classList.add("hidden");
           btnSaveDeadline.disabled = false;
           return;
         }
@@ -505,6 +530,8 @@
           previewBadge.classList.add("hidden");
           btnExitPreview.classList.add("hidden");
           previewReadonlyBanner.classList.add("hidden");
+          previewRosterBox.classList.add("hidden");
+          previewRosterBox.innerHTML = "";
           previewStatusText.textContent = "Viewing as your own account. Select a teacher code to preview their page (read-only).";
           studentSelect1.disabled = false;
           studentSelect2.disabled = false;
@@ -710,10 +737,8 @@
         });
         if (prevVal && myTeacherClasses.some((c) => String(c.id) === prevVal)) {
           classSelect.value = prevVal;
-          classSelect.dispatchEvent(new Event("change"));
-        } else {
-          classSelect.dispatchEvent(new Event("change"));
         }
+        classSelect.dispatchEvent(new Event("change"));
       }
 
       classSelect.addEventListener("change", () => {
@@ -725,6 +750,8 @@
 
         if (!record) {
           weightBadge.classList.add("hidden");
+          previewRosterBox.classList.add("hidden");
+          previewRosterBox.innerHTML = "";
           return;
         }
 
@@ -739,14 +766,18 @@
         );
 
         let eligible = [];
+        let matchSource = "home_class";
         if (groupRows.length > 0) {
+          matchSource = "teaching_group_students";
           const studentCodeNormSet = new Set(groupRows.map((row) => normCode(row.student_code)));
           const matched = allStudents.filter((s) => studentCodeNormSet.has(normCode(s.student_code)));
-          eligible = matched.filter((s) => s.eligible !== false);
+          eligible = matched.filter(isEligibleStudent);
           if (eligible.length === 0 && matched.length > 0) eligible = matched;
         } else {
-          const matched = allStudents.filter((s) => normCode(s.class_code) === normCode(effectiveGroup));
-          eligible = matched.filter((s) => s.eligible !== false);
+          const matched = allStudents.filter(
+            (s) => normClassCode(s.class_code) === normClassCode(effectiveGroup)
+          );
+          eligible = matched.filter(isEligibleStudent);
         }
 
         eligible.forEach((s) => {
@@ -762,6 +793,28 @@
           opt2.textContent = label;
           studentSelect2.appendChild(opt2);
         });
+
+        if (isPreviewMode()) {
+          previewRosterBox.classList.remove("hidden");
+          if (eligible.length > 0) {
+            const listHtml = eligible
+              .map((s) => `${s.seat_no ?? "-"}. ${s.name_en || ""} ${s.name_zh || ""} <span class="muted">(${s.student_code})</span>`)
+              .join(" · ");
+            previewRosterBox.innerHTML = `
+              <strong>Preview Roster (${effectiveGroup} · ${matchSource} · ${eligible.length} students):</strong><br>
+              ${listHtml}
+            `;
+          } else {
+            previewRosterBox.innerHTML = `
+              <strong>Preview Roster (${effectiveGroup}):</strong>
+              <span class="status-err">0 students matched</span>
+              <span class="muted"> (source=${matchSource}, groupRows=${groupRows.length}, allStudents=${allStudents.length})</span>
+            `;
+          }
+        } else {
+          previewRosterBox.classList.add("hidden");
+          previewRosterBox.innerHTML = "";
+        }
 
         const v1 = myVotes.find(
           (v) => (v.class_code === effectiveGroup || v.class_code === record.class_code) && v.ballot_no === 1
