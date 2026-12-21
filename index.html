@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>全校操行獎投票系統 (2026-2027)</title>
+    <title>Conduct Award Voting System (2026-2027)</title>
     <style>
+      * { box-sizing: border-box; }
       body {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
-        max-width: 900px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        max-width: 1000px;
         margin: 0 auto;
         padding: 24px 16px 60px;
         background: #f5f7fa;
@@ -20,319 +21,699 @@
         margin-bottom: 16px;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
       }
-      h1 {
-        margin: 0 0 8px;
-        font-size: 24px;
-      }
-      .muted {
-        color: #6b7280;
-        font-size: 14px;
-      }
+      h1 { margin: 0 0 6px; font-size: 24px; }
+      h2 { margin: 0 0 12px; font-size: 19px; }
+      h3 { margin: 16px 0 8px; font-size: 16px; }
+      .muted { color: #6b7280; font-size: 14px; margin: 0; }
       button {
         background: #2563eb;
         color: #fff;
         border: none;
         border-radius: 8px;
-        padding: 10px 18px;
-        font-size: 15px;
+        padding: 9px 16px;
+        font-size: 14px;
+        font-weight: 500;
         cursor: pointer;
       }
-      button:hover {
-        background: #1d4ed8;
-      }
-      button:disabled {
-        background: #9ca3af;
-        cursor: not-allowed;
-      }
-      button.secondary {
-        background: #e5e7eb;
-        color: #111827;
-      }
-      select {
+      button:hover { background: #1d4ed8; }
+      button:disabled { background: #9ca3af; cursor: not-allowed; }
+      button.secondary { background: #e5e7eb; color: #111827; }
+      button.secondary:hover { background: #d1d5db; }
+      button.danger { background: #dc2626; color: #fff; padding: 6px 10px; font-size: 13px; }
+      button.danger:hover { background: #b91c1c; }
+      button.small { padding: 6px 10px; font-size: 13px; }
+      select, input[type="datetime-local"], input[type="text"] {
         padding: 8px 12px;
-        font-size: 15px;
+        font-size: 14px;
         border-radius: 8px;
         border: 1px solid #d1d5db;
         min-width: 240px;
       }
-      .row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        align-items: center;
+      .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+      .between { justify-content: space-between; }
+      .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+      .tab-btn {
+        background: #e5e7eb;
+        color: #374151;
+        padding: 9px 16px;
+        border-radius: 8px;
       }
+      .tab-btn.active { background: #1f2937; color: #fff; }
       .badge {
         display: inline-block;
         padding: 3px 10px;
         border-radius: 999px;
-        font-size: 13px;
+        font-size: 12px;
         background: #dbeafe;
         color: #1e40af;
         font-weight: 600;
       }
-      .status-ok {
-        color: #059669;
-        font-weight: 600;
+      .badge.closed { background: #fee2e2; color: #991b1b; }
+      .badge.open { background: #d1fae5; color: #065f46; }
+      .status-ok { color: #059669; font-weight: 600; font-size: 14px; }
+      .status-err { color: #dc2626; font-weight: 600; font-size: 14px; }
+      .hidden { display: none; }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 10px;
+        font-size: 14px;
       }
-      .status-err {
-        color: #dc2626;
-        font-weight: 600;
+      th, td {
+        text-align: left;
+        padding: 8px 10px;
+        border-bottom: 1px solid #e5e7eb;
       }
-      .hidden {
-        display: none;
+      th { background: #f9fafb; font-weight: 600; }
+      .form-group { margin-bottom: 14px; }
+      .form-group label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 14px; }
+      .deadline-banner {
+        margin-top: 8px;
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: #f3f4f6;
+        font-size: 13px;
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
       }
     </style>
   </head>
   <body>
     <div class="card">
-      <h1>全校操行獎投票系統</h1>
-      <p class="muted">2026-2027 學年・第 1 學期</p>
+      <div class="row between">
+        <div>
+          <h1>Conduct Award Voting System</h1>
+          <p class="muted">2026-2027 Academic Year &middot; Term 1</p>
+        </div>
+        <div id="deadline-display" class="deadline-banner hidden">
+          <span id="deadline-badge" class="badge"></span>
+          <span id="deadline-text"></span>
+        </div>
+      </div>
     </div>
 
-    <!-- 未登入區 -->
+    <!-- Login Card -->
     <div id="login-card" class="card">
-      <p>請使用學校 Google 帳號登入以進行投票。</p>
-      <button id="btn-login">使用 Google 帳號登入</button>
+      <p style="margin-top: 0;">Please sign in with your school Google account to vote.</p>
+      <button id="btn-login">Sign in with Google</button>
       <p id="login-message" style="margin-top: 12px;"></p>
     </div>
 
-    <!-- 已登入區 -->
-    <div id="app-card" class="card hidden">
-      <div class="row" style="justify-content: space-between; margin-bottom: 16px;">
-        <div>
-          登入帳號：<strong id="user-email"></strong>
+    <!-- Authenticated App -->
+    <div id="app-wrapper" class="hidden">
+      <div class="card">
+        <div class="row between">
+          <div>
+            Signed in as: <strong id="user-email"></strong>
+            <span id="teacher-code-badge" class="badge" style="margin-left: 8px;"></span>
+            <span id="admin-badge" class="badge hidden" style="margin-left: 4px; background: #fef3c7; color: #92400e;">Admin</span>
+          </div>
+          <button id="btn-logout" class="secondary">Sign Out</button>
         </div>
-        <button id="btn-logout" class="secondary">登出</button>
       </div>
 
-      <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 16px 0;" />
-
-      <div style="margin-bottom: 16px;">
-        <label for="teacher-select"><strong>選擇教師代號：</strong></label><br />
-        <select id="teacher-select" style="margin-top: 6px;">
-          <option value="">載入中...</option>
-        </select>
+      <!-- Navigation Tabs -->
+      <div class="tabs">
+        <button id="tab-vote" class="tab-btn active">Vote &amp; My Votes</button>
+        <button id="tab-admin" class="tab-btn hidden">Admin Panel</button>
       </div>
 
-      <div style="margin-bottom: 16px;">
-        <label for="class-select"><strong>選擇要投票的班別：</strong></label><br />
-        <select id="class-select" style="margin-top: 6px;">
-          <option value="">請先選擇教師</option>
-        </select>
-        <span id="weight-badge" class="badge hidden" style="margin-left: 8px;"></span>
+      <!-- Teacher Voting View -->
+      <div id="view-vote">
+        <div class="card">
+          <h2>Cast Your Votes</h2>
+          <p class="muted" style="margin-bottom: 14px;">
+            Each eligible teacher has <strong>2 votes</strong> per eligible class. You may review and edit your votes below before the deadline.
+          </p>
+
+          <div id="unrecognized-warning" class="status-err hidden" style="margin-bottom: 12px;">
+            Your account initial could not be matched automatically to a teacher code. Please contact the administrator.
+          </div>
+
+          <div class="form-group">
+            <label for="class-select">Select Eligible Class</label>
+            <select id="class-select">
+              <option value="">Loading classes...</option>
+            </select>
+            <span id="weight-badge" class="badge hidden" style="margin-left: 8px;"></span>
+          </div>
+
+          <div class="form-group">
+            <label for="student-select-1">Vote 1 (First Choice)</label>
+            <select id="student-select-1" style="min-width: 340px;">
+              <option value="">Select a class first</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="student-select-2">Vote 2 (Second Choice)</label>
+            <select id="student-select-2" style="min-width: 340px;">
+              <option value="">Select a class first</option>
+            </select>
+          </div>
+
+          <button id="btn-submit" disabled>Save Votes for This Class</button>
+          <p id="message" style="margin-top: 12px;"></p>
+        </div>
+
+        <div class="card">
+          <h2>My Submitted Votes</h2>
+          <p class="muted">You can edit any vote here before the voting deadline.</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Class</th>
+                <th>Ballot #</th>
+                <th>Student</th>
+                <th>Weight</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="my-votes-tbody">
+              <tr><td colspan="5" class="muted">No votes submitted yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <div style="margin-bottom: 16px;">
-        <label for="student-select"><strong>選擇候選學生（僅顯示合資格學生）：</strong></label><br />
-        <select id="student-select" style="margin-top: 6px; min-width: 320px;">
-          <option value="">請先選擇班別</option>
-        </select>
-      </div>
+      <!-- Admin View -->
+      <div id="view-admin" class="hidden">
+        <div class="card">
+          <h2>Voting Deadline Settings</h2>
+          <div class="row">
+            <input type="datetime-local" id="admin-deadline-input" />
+            <button id="btn-save-deadline">Save Deadline</button>
+            <span id="deadline-save-msg"></span>
+          </div>
+          <p class="muted" style="margin-top: 8px;">Times are stored and checked in your local browser time (HKT).</p>
+        </div>
 
-      <button id="btn-submit" disabled>送出選票</button>
-      <p id="message" style="margin-top: 12px;"></p>
+        <div class="card">
+          <div class="row between">
+            <h2>Results Summary (By Class &amp; Elective)</h2>
+            <select id="admin-filter-class" style="min-width: 180px;">
+              <option value="">All Classes</option>
+            </select>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Class / Elective</th>
+                <th>Seat No.</th>
+                <th>Student</th>
+                <th>Ballots</th>
+                <th>Total Weighted Votes</th>
+              </tr>
+            </thead>
+            <tbody id="admin-results-tbody">
+              <tr><td colspan="5" class="muted">Loading results...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="row between">
+            <h2>All Vote Records (Edit / Delete)</h2>
+            <input type="text" id="admin-search-votes" placeholder="Filter by email, class, or student..." style="min-width: 260px;" />
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Teacher Email</th>
+                <th>Class</th>
+                <th>Ballot #</th>
+                <th>Candidate</th>
+                <th>Weight</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="admin-votes-tbody">
+              <tr><td colspan="6" class="muted">Loading records...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script>
-      // ===== 請填入你的 Supabase 連線資訊（anon key 可公開，切勿放 service_role key） =====
+      // ===== Supabase Configuration (anon key is safe for frontend; NEVER use service_role key) =====
       const SUPABASE_URL = "https://nizljjslafbuoxnmotwx.supabase.co";
-      const SUPABASE_ANON_KEY = "sb_publishable_utD0PPhg8V8xoHNm2yNq5w_znB0Gi_t";
-      // =========================================================================
+      const SUPABASE_ANON_KEY = "PASTE_YOUR_SUPABASE_ANON_KEY_HERE";
+      // ============================================================================================
 
       const { createClient } = window.supabase;
       const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+      let currentUser = null;
+      let isAdmin = false;
+      let detectedTeacherCode = null;
+      let allTeacherClasses = [];
+      let myTeacherClasses = [];
+      let allStudents = [];
+      let studentMap = {};
+      let myVotes = [];
+      let allVotes = [];
+      let votingDeadline = null;
+
+      // DOM elements
       const loginCard = document.getElementById("login-card");
-      const appCard = document.getElementById("app-card");
+      const appWrapper = document.getElementById("app-wrapper");
       const userEmailEl = document.getElementById("user-email");
-      const btnLogin = document.getElementById("btn-login");
-      const btnLogout = document.getElementById("btn-logout");
+      const teacherCodeBadge = document.getElementById("teacher-code-badge");
+      const adminBadge = document.getElementById("admin-badge");
       const loginMessageEl = document.getElementById("login-message");
-      const teacherSelect = document.getElementById("teacher-select");
+      const deadlineDisplay = document.getElementById("deadline-display");
+      const deadlineBadge = document.getElementById("deadline-badge");
+      const deadlineText = document.getElementById("deadline-text");
+
+      const tabVote = document.getElementById("tab-vote");
+      const tabAdmin = document.getElementById("tab-admin");
+      const viewVote = document.getElementById("view-vote");
+      const viewAdmin = document.getElementById("view-admin");
+
+      const unrecognizedWarning = document.getElementById("unrecognized-warning");
       const classSelect = document.getElementById("class-select");
-      const studentSelect = document.getElementById("student-select");
       const weightBadge = document.getElementById("weight-badge");
+      const studentSelect1 = document.getElementById("student-select-1");
+      const studentSelect2 = document.getElementById("student-select-2");
       const btnSubmit = document.getElementById("btn-submit");
       const messageEl = document.getElementById("message");
+      const myVotesTbody = document.getElementById("my-votes-tbody");
 
-      let currentUser = null;
-      let allTeacherClasses = [];
-      let myVotes = [];
+      const adminDeadlineInput = document.getElementById("admin-deadline-input");
+      const btnSaveDeadline = document.getElementById("btn-save-deadline");
+      const deadlineSaveMsg = document.getElementById("deadline-save-msg");
+      const adminFilterClass = document.getElementById("admin-filter-class");
+      const adminResultsTbody = document.getElementById("admin-results-tbody");
+      const adminSearchVotes = document.getElementById("admin-search-votes");
+      const adminVotesTbody = document.getElementById("admin-votes-tbody");
 
       function showMessage(text, isError = false, target = messageEl) {
         target.textContent = text;
         target.className = isError ? "status-err" : "status-ok";
       }
 
-      // 顯示網址上的 OAuth 錯誤（若有）
-      const params = new URLSearchParams(window.location.search);
-      const urlErr = params.get("error_description") || params.get("error");
-      if (urlErr) {
-        showMessage("登入回傳錯誤：" + urlErr, true, loginMessageEl);
+      function isPastDeadline() {
+        if (!votingDeadline) return false;
+        return new Date() > new Date(votingDeadline);
       }
 
-      btnLogin.addEventListener("click", async () => {
+      function updateDeadlineUI() {
+        if (!votingDeadline) {
+          deadlineDisplay.classList.add("hidden");
+          return;
+        }
+        deadlineDisplay.classList.remove("hidden");
+        const past = isPastDeadline();
+        deadlineBadge.textContent = past ? "CLOSED" : "OPEN";
+        deadlineBadge.className = past ? "badge closed" : "badge open";
+        const formatted = new Date(votingDeadline).toLocaleString("en-HK", {
+          year: "numeric", month: "short", day: "numeric",
+          hour: "2-digit", minute: "2-digit",
+        });
+        deadlineText.textContent = `Deadline: ${formatted}`;
+        adminDeadlineInput.value = votingDeadline.slice(0, 16);
+      }
+
+      // Show OAuth URL error if present
+      const params = new URLSearchParams(window.location.search);
+      const urlErr = params.get("error_description") || params.get("error");
+      if (urlErr) showMessage("Sign-in error: " + urlErr, true, loginMessageEl);
+
+      document.getElementById("btn-login").addEventListener("click", async () => {
         const { error } = await supabaseClient.auth.signInWithOAuth({
           provider: "google",
-          options: {
-            redirectTo: window.location.origin + window.location.pathname,
-          },
+          options: { redirectTo: window.location.origin + window.location.pathname },
         });
-        if (error) showMessage("登入失敗：" + error.message, true, loginMessageEl);
+        if (error) showMessage("Sign-in failed: " + error.message, true, loginMessageEl);
       });
 
-      btnLogout.addEventListener("click", async () => {
+      document.getElementById("btn-logout").addEventListener("click", async () => {
         await supabaseClient.auth.signOut();
         window.location.href = window.location.origin + window.location.pathname;
       });
 
-      async function loadInitialData() {
-        const [{ data: tcData, error: tcErr }, { data: vData, error: vErr }] = await Promise.all([
-          supabaseClient.from("teacher_classes").select("*").order("teacher_code").order("class_code"),
-          supabaseClient.from("votes").select("*").eq("voter_email", currentUser.email),
-        ]);
-
-        if (tcErr) {
-          showMessage("讀取教師班別失敗：" + tcErr.message, true);
-          return;
-        }
-        if (vErr) {
-          showMessage("讀取已投選票失敗：" + vErr.message, true);
-          return;
-        }
-
-        allTeacherClasses = tcData || [];
-        myVotes = vData || [];
-
-        const teachers = [...new Set(allTeacherClasses.map((r) => r.teacher_code))];
-        teacherSelect.innerHTML = `<option value="">-- 請選擇教師代號 --</option>`;
-        teachers.forEach((t) => {
-          const opt = document.createElement("option");
-          opt.value = t;
-          opt.textContent = t;
-          teacherSelect.appendChild(opt);
-        });
-      }
-
-      teacherSelect.addEventListener("change", () => {
-        const tCode = teacherSelect.value;
-        classSelect.innerHTML = `<option value="">-- 請選擇班別 --</option>`;
-        studentSelect.innerHTML = `<option value="">請先選擇班別</option>`;
-        weightBadge.classList.add("hidden");
-        btnSubmit.disabled = true;
-        messageEl.textContent = "";
-
-        if (!tCode) return;
-
-        const classes = allTeacherClasses.filter((r) => r.teacher_code === tCode);
-        classes.forEach((c) => {
-          const voted = myVotes.some((v) => v.class_code === c.class_code);
-          const opt = document.createElement("option");
-          opt.value = c.class_code;
-          opt.textContent = `${c.class_code}（權重 ${c.weight} 票${c.is_ct ? "・班主任" : ""}）${voted ? " [已投]" : ""}`;
-          classSelect.appendChild(opt);
-        });
+      tabVote.addEventListener("click", () => {
+        tabVote.classList.add("active");
+        tabAdmin.classList.remove("active");
+        viewVote.classList.remove("hidden");
+        viewAdmin.classList.add("hidden");
       });
 
-      classSelect.addEventListener("change", async () => {
-        const tCode = teacherSelect.value;
-        const cls = classSelect.value;
-        studentSelect.innerHTML = `<option value="">載入中...</option>`;
-        btnSubmit.disabled = true;
-        messageEl.textContent = "";
+      tabAdmin.addEventListener("click", () => {
+        tabAdmin.classList.add("active");
+        tabVote.classList.remove("active");
+        viewAdmin.classList.remove("hidden");
+        viewVote.classList.add("hidden");
+        loadAdminData();
+      });
 
-        if (!tCode || !cls) {
+      async function loadInitialData() {
+        const emailLower = currentUser.email.toLowerCase();
+        const emailInitial = emailLower.split("@")[0];
+
+        const [
+          { data: tcData, error: tcErr },
+          { data: sData, error: sErr },
+          { data: setData },
+          { data: admData },
+          { data: vData, error: vErr },
+        ] = await Promise.all([
+          supabaseClient.from("teacher_classes").select("*").order("class_code"),
+          supabaseClient.from("students").select("*").order("class_code").order("seat_no"),
+          supabaseClient.from("settings").select("*").eq("key", "voting_deadline").maybeSingle(),
+          supabaseClient.from("admin_users").select("email").ilike("email", emailLower).maybeSingle(),
+          supabaseClient.from("votes").select("*").ilike("voter_email", emailLower).order("class_code").order("ballot_no"),
+        ]);
+
+        if (tcErr) { showMessage("Failed to load classes: " + tcErr.message, true); return; }
+        if (sErr) { showMessage("Failed to load students: " + sErr.message, true); return; }
+        if (vErr) { showMessage("Failed to load votes: " + vErr.message, true); return; }
+
+        allTeacherClasses = tcData || [];
+        allStudents = sData || [];
+        studentMap = {};
+        allStudents.forEach((s) => { studentMap[s.student_code] = s; });
+        myVotes = vData || [];
+
+        votingDeadline = setData?.value || null;
+        updateDeadlineUI();
+
+        isAdmin = !!admData || emailLower === "leungch@cswcss.edu.hk";
+        if (isAdmin) {
+          adminBadge.classList.remove("hidden");
+          tabAdmin.classList.remove("hidden");
+        }
+
+        // Auto-recognize teacher by email or email initial vs teacher_code
+        myTeacherClasses = allTeacherClasses.filter((r) => {
+          const tcCode = (r.teacher_code || "").toLowerCase();
+          const tcEmail = (r.teacher_email || "").toLowerCase();
+          return tcEmail === emailLower || tcCode === emailInitial;
+        });
+
+        if (myTeacherClasses.length > 0) {
+          detectedTeacherCode = myTeacherClasses[0].teacher_code;
+          teacherCodeBadge.textContent = `Teacher: ${detectedTeacherCode}`;
+          unrecognizedWarning.classList.add("hidden");
+        } else {
+          detectedTeacherCode = emailInitial;
+          teacherCodeBadge.textContent = `Initial: ${emailInitial}`;
+          unrecognizedWarning.classList.remove("hidden");
+        }
+
+        renderClassDropdown();
+        renderMyVotesTable();
+      }
+
+      function renderClassDropdown() {
+        const prevVal = classSelect.value;
+        classSelect.innerHTML = `<option value="">-- Select a class --</option>`;
+        myTeacherClasses.forEach((c) => {
+          const count = myVotes.filter((v) => v.class_code === c.class_code).length;
+          const opt = document.createElement("option");
+          opt.value = c.class_code;
+          opt.textContent = `${c.class_code} (Weight: ${c.weight}${c.is_ct ? ", Class Teacher" : ""}) [${count}/2 voted]`;
+          classSelect.appendChild(opt);
+        });
+        if (prevVal) {
+          classSelect.value = prevVal;
+          classSelect.dispatchEvent(new Event("change"));
+        }
+      }
+
+      classSelect.addEventListener("change", () => {
+        const cls = classSelect.value;
+        messageEl.textContent = "";
+        studentSelect1.innerHTML = `<option value="">-- Select Vote 1 --</option>`;
+        studentSelect2.innerHTML = `<option value="">-- Select Vote 2 --</option>`;
+        btnSubmit.disabled = true;
+
+        if (!cls) {
           weightBadge.classList.add("hidden");
           return;
         }
 
-        const record = allTeacherClasses.find((r) => r.teacher_code === tCode && r.class_code === cls);
+        const record = myTeacherClasses.find((r) => r.class_code === cls);
         if (record) {
-          weightBadge.textContent = `本班權重：${record.weight} 票`;
+          weightBadge.textContent = `Weight: ${record.weight} per vote`;
           weightBadge.classList.remove("hidden");
         }
 
-        const alreadyVoted = myVotes.find((v) => v.class_code === cls);
-        if (alreadyVoted) {
-          studentSelect.innerHTML = `<option value="">此班別已完成投票</option>`;
-          showMessage(`你已投過 ${cls} 班。`, false);
-          return;
-        }
+        const eligible = allStudents.filter((s) => s.class_code === cls && s.eligible);
+        eligible.forEach((s) => {
+          const label = `${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}`.trim();
+          const opt1 = document.createElement("option");
+          opt1.value = s.student_code;
+          opt1.textContent = label;
+          studentSelect1.appendChild(opt1);
 
-        const { data: students, error } = await supabaseClient
-          .from("students")
-          .select("student_code, seat_no, name_zh, name_en")
-          .eq("class_code", cls)
-          .eq("eligible", true)
-          .order("seat_no");
-
-        if (error) {
-          showMessage("讀取學生名單失敗：" + error.message, true);
-          return;
-        }
-
-        studentSelect.innerHTML = `<option value="">-- 請選擇候選學生 --</option>`;
-        (students || []).forEach((s) => {
-          const opt = document.createElement("option");
-          opt.value = s.student_code;
-          opt.textContent = `${s.seat_no} - ${s.name_zh} (${s.name_en})`;
-          studentSelect.appendChild(opt);
+          const opt2 = document.createElement("option");
+          opt2.value = s.student_code;
+          opt2.textContent = label;
+          studentSelect2.appendChild(opt2);
         });
+
+        // Pre-fill existing votes for editing
+        const v1 = myVotes.find((v) => v.class_code === cls && v.ballot_no === 1);
+        const v2 = myVotes.find((v) => v.class_code === cls && v.ballot_no === 2);
+        if (v1) studentSelect1.value = v1.candidate_student_code;
+        if (v2) studentSelect2.value = v2.candidate_student_code;
+
+        updateSubmitButtonState();
       });
 
-      studentSelect.addEventListener("change", () => {
-        btnSubmit.disabled = !studentSelect.value;
-      });
+      function updateSubmitButtonState() {
+        const cls = classSelect.value;
+        const past = isPastDeadline() && !isAdmin;
+        btnSubmit.disabled = !cls || past || (!studentSelect1.value && !studentSelect2.value);
+        if (past && cls) {
+          showMessage("The voting deadline has passed. Votes can no longer be modified.", true);
+        }
+      }
+
+      studentSelect1.addEventListener("change", updateSubmitButtonState);
+      studentSelect2.addEventListener("change", updateSubmitButtonState);
 
       btnSubmit.addEventListener("click", async () => {
-        const tCode = teacherSelect.value;
         const cls = classSelect.value;
-        const stuCode = studentSelect.value;
-        if (!tCode || !cls || !stuCode) return;
+        const s1 = studentSelect1.value;
+        const s2 = studentSelect2.value;
+        if (!cls) return;
 
-        const record = allTeacherClasses.find((r) => r.teacher_code === tCode && r.class_code === cls);
+        if (isPastDeadline() && !isAdmin) {
+          showMessage("The voting deadline has passed.", true);
+          return;
+        }
+        if (s1 && s2 && s1 === s2) {
+          showMessage("Vote 1 and Vote 2 must be different students.", true);
+          return;
+        }
+
+        const record = myTeacherClasses.find((r) => r.class_code === cls);
         const weight = record ? record.weight : 1;
+        const rows = [];
+        if (s1) rows.push({ voter_email: currentUser.email.toLowerCase(), class_code: cls, ballot_no: 1, candidate_student_code: s1, weight_applied: weight });
+        if (s2) rows.push({ voter_email: currentUser.email.toLowerCase(), class_code: cls, ballot_no: 2, candidate_student_code: s2, weight_applied: weight });
 
         btnSubmit.disabled = true;
-        const { error } = await supabaseClient.from("votes").insert({
-          voter_email: currentUser.email,
-          class_code: cls,
-          candidate_student_code: stuCode,
-          weight_applied: weight,
-        });
+        const { error } = await supabaseClient
+          .from("votes")
+          .upsert(rows, { onConflict: "voter_email,class_code,ballot_no" });
 
         if (error) {
-          showMessage("送出失敗：" + error.message, true);
+          showMessage("Failed to save votes: " + error.message, true);
           btnSubmit.disabled = false;
           return;
         }
 
-        showMessage(`投票成功！已記錄 ${cls} 班選票（權重 ${weight} 票）。`, false);
+        showMessage(`Saved ${rows.length} vote(s) for ${cls}.`, false);
         await loadInitialData();
-        teacherSelect.value = tCode;
-        teacherSelect.dispatchEvent(new Event("change"));
+        classSelect.value = cls;
+        classSelect.dispatchEvent(new Event("change"));
       });
+
+      function renderMyVotesTable() {
+        if (myVotes.length === 0) {
+          myVotesTbody.innerHTML = `<tr><td colspan="5" class="muted">No votes submitted yet.</td></tr>`;
+          return;
+        }
+        const past = isPastDeadline() && !isAdmin;
+        myVotesTbody.innerHTML = "";
+        myVotes.forEach((v) => {
+          const s = studentMap[v.candidate_student_code];
+          const sLabel = s ? `${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}` : v.candidate_student_code;
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${v.class_code}</td>
+            <td>#${v.ballot_no}</td>
+            <td>${sLabel}</td>
+            <td>${v.weight_applied}</td>
+            <td>
+              <button class="small secondary" ${past ? "disabled" : ""} onclick="editMyVote('${v.class_code}')">Edit</button>
+            </td>
+          `;
+          myVotesTbody.appendChild(tr);
+        });
+      }
+
+      window.editMyVote = (cls) => {
+        classSelect.value = cls;
+        classSelect.dispatchEvent(new Event("change"));
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      };
+
+      // ===== Admin Functions =====
+      async function loadAdminData() {
+        if (!isAdmin) return;
+        const { data: vData, error } = await supabaseClient
+          .from("votes")
+          .select("*")
+          .order("class_code")
+          .order("voter_email")
+          .order("ballot_no");
+
+        if (error) {
+          adminResultsTbody.innerHTML = `<tr><td colspan="5" class="status-err">${error.message}</td></tr>`;
+          return;
+        }
+
+        allVotes = vData || [];
+        const classes = [...new Set(allVotes.map((v) => v.class_code))].sort();
+        const prevFilter = adminFilterClass.value;
+        adminFilterClass.innerHTML = `<option value="">All Classes</option>`;
+        classes.forEach((c) => {
+          const opt = document.createElement("option");
+          opt.value = c;
+          opt.textContent = c;
+          adminFilterClass.appendChild(opt);
+        });
+        adminFilterClass.value = prevFilter;
+
+        renderAdminResults();
+        renderAdminVotes();
+      }
+
+      btnSaveDeadline.addEventListener("click", async () => {
+        const val = adminDeadlineInput.value;
+        if (!val) return;
+        const { error } = await supabaseClient
+          .from("settings")
+          .upsert({ key: "voting_deadline", value: val, updated_at: new Date().toISOString() });
+
+        if (error) {
+          showMessage("Error: " + error.message, true, deadlineSaveMsg);
+          return;
+        }
+        votingDeadline = val;
+        updateDeadlineUI();
+        renderMyVotesTable();
+        showMessage("Deadline updated!", false, deadlineSaveMsg);
+      });
+
+      adminFilterClass.addEventListener("change", renderAdminResults);
+      adminSearchVotes.addEventListener("input", renderAdminVotes);
+
+      function renderAdminResults() {
+        const filterCls = adminFilterClass.value;
+        const filtered = filterCls ? allVotes.filter((v) => v.class_code === filterCls) : allVotes;
+        if (filtered.length === 0) {
+          adminResultsTbody.innerHTML = `<tr><td colspan="5" class="muted">No votes recorded.</td></tr>`;
+          return;
+        }
+
+        const agg = {};
+        filtered.forEach((v) => {
+          const key = `${v.class_code}__${v.candidate_student_code}`;
+          if (!agg[key]) agg[key] = { class_code: v.class_code, code: v.candidate_student_code, ballots: 0, total: 0 };
+          agg[key].ballots += 1;
+          agg[key].total += Number(v.weight_applied || 0);
+        });
+
+        const rows = Object.values(agg).sort((a, b) =>
+          a.class_code.localeCompare(b.class_code) || b.total - a.total
+        );
+
+        adminResultsTbody.innerHTML = "";
+        rows.forEach((r) => {
+          const s = studentMap[r.code];
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${r.class_code}</td>
+            <td>${s?.seat_no ?? "-"}</td>
+            <td>${s ? `${s.name_en || ""} ${s.name_zh || ""}` : r.code}</td>
+            <td>${r.ballots}</td>
+            <td><strong>${r.total}</strong></td>
+          `;
+          adminResultsTbody.appendChild(tr);
+        });
+      }
+
+      function renderAdminVotes() {
+        const q = adminSearchVotes.value.trim().toLowerCase();
+        const filtered = allVotes.filter((v) => {
+          if (!q) return true;
+          const s = studentMap[v.candidate_student_code];
+          const sName = s ? `${s.name_en || ""} ${s.name_zh || ""}`.toLowerCase() : "";
+          return (
+            v.voter_email.toLowerCase().includes(q) ||
+            v.class_code.toLowerCase().includes(q) ||
+            v.candidate_student_code.toLowerCase().includes(q) ||
+            sName.includes(q)
+          );
+        });
+
+        if (filtered.length === 0) {
+          adminVotesTbody.innerHTML = `<tr><td colspan="6" class="muted">No matching records.</td></tr>`;
+          return;
+        }
+
+        adminVotesTbody.innerHTML = "";
+        filtered.forEach((v) => {
+          const s = studentMap[v.candidate_student_code];
+          const sLabel = s ? `${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}` : v.candidate_student_code;
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td>${v.voter_email}</td>
+            <td>${v.class_code}</td>
+            <td>#${v.ballot_no}</td>
+            <td>${sLabel}</td>
+            <td>${v.weight_applied}</td>
+            <td>
+              <button class="danger" onclick="adminDeleteVote('${v.id}')">Delete</button>
+            </td>
+          `;
+          adminVotesTbody.appendChild(tr);
+        });
+      }
+
+      window.adminDeleteVote = async (id) => {
+        if (!confirm("Delete this vote record?")) return;
+        const { error } = await supabaseClient.from("votes").delete().eq("id", id);
+        if (error) { alert("Delete failed: " + error.message); return; }
+        await loadAdminData();
+        await loadInitialData();
+      };
 
       async function handleSession(session) {
         if (session?.user) {
           currentUser = session.user;
           userEmailEl.textContent = currentUser.email;
           loginCard.classList.add("hidden");
-          appCard.classList.remove("hidden");
+          appWrapper.classList.remove("hidden");
           await loadInitialData();
         } else {
           currentUser = null;
           loginCard.classList.remove("hidden");
-          appCard.classList.add("hidden");
+          appWrapper.classList.add("hidden");
         }
       }
 
-      // 監聽 OAuth 登入狀態變化（最關鍵：確保跳轉回來後能立刻切換畫面）
       supabaseClient.auth.onAuthStateChange((_event, session) => {
         handleSession(session);
       });
-
       supabaseClient.auth.getSession().then(({ data: { session } }) => {
         handleSession(session);
       });
