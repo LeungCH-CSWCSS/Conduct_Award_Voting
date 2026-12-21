@@ -8,7 +8,7 @@
       * { box-sizing: border-box; }
       body {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        max-width: 1000px;
+        max-width: 1080px;
         margin: 0 auto;
         padding: 24px 16px 60px;
         background: #f5f7fa;
@@ -51,10 +51,15 @@
         font-size: 14px;
         border-radius: 8px;
         border: 1px solid #d1d5db;
-        min-width: 240px;
+        min-width: 220px;
         background: #fff;
       }
-      .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+      input[type="checkbox"] {
+        width: 16px;
+        height: 16px;
+        cursor: pointer;
+      }
+      .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
       .between { justify-content: space-between; }
       .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
       .tab-btn {
@@ -79,6 +84,7 @@
       .status-ok { color: #059669; font-weight: 600; font-size: 14px; }
       .status-err { color: #dc2626; font-weight: 600; font-size: 14px; }
       .hidden { display: none; }
+      .table-wrap { overflow-x: auto; }
       table {
         width: 100%;
         border-collapse: collapse;
@@ -90,7 +96,31 @@
         padding: 8px 10px;
         border-bottom: 1px solid #e5e7eb;
       }
-      th { background: #f9fafb; font-weight: 600; }
+      th { background: #f9fafb; font-weight: 600; white-space: nowrap; }
+      th.sortable { cursor: pointer; user-select: none; }
+      th.sortable:hover { background: #f3f4f6; }
+      .sort-arrow { font-size: 11px; color: #6b7280; margin-left: 4px; }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin: 10px 0 6px;
+      }
+      .bulk-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 10px;
+        padding: 10px 14px;
+        border-radius: 8px;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        font-size: 13px;
+      }
+      .bulk-bar.hidden { display: none; }
       .form-group { margin-bottom: 14px; }
       .form-group label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 14px; }
       .deadline-banner {
@@ -220,20 +250,22 @@
         <div class="card">
           <h2>My Submitted Votes</h2>
           <p class="muted">You can edit any vote here before the voting deadline.</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Class</th>
-                <th>Ballot #</th>
-                <th>Student</th>
-                <th>Weight</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="my-votes-tbody">
-              <tr><td colspan="5" class="muted">No votes submitted yet.</td></tr>
-            </tbody>
-          </table>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Class</th>
+                  <th>Ballot #</th>
+                  <th>Student</th>
+                  <th>Weight</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="my-votes-tbody">
+                <tr><td colspan="5" class="muted">No votes submitted yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -252,46 +284,85 @@
         <div class="card">
           <div class="row between">
             <h2>Results Summary (By Home Class)</h2>
-            <select id="admin-filter-class" style="min-width: 180px;">
+            <span id="admin-results-count" class="muted"></span>
+          </div>
+          <div class="toolbar">
+            <select id="admin-filter-class" style="min-width: 170px;">
               <option value="">All Home Classes</option>
             </select>
+            <input type="text" id="admin-search-results" placeholder="Search student or source class..." style="min-width: 240px;" />
+            <button id="btn-reset-results-filters" class="small secondary">Reset</button>
           </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Home Class (Sources)</th>
-                <th>Seat No.</th>
-                <th>Student</th>
-                <th>Ballots</th>
-                <th>Total Weighted Votes</th>
-              </tr>
-            </thead>
-            <tbody id="admin-results-tbody">
-              <tr><td colspan="5" class="muted">Loading results...</td></tr>
-            </tbody>
-          </table>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th class="sortable" data-res-sort="home_class">Home Class (Sources)<span class="sort-arrow" id="res-sort-home_class"></span></th>
+                  <th class="sortable" data-res-sort="seat_no">Seat No.<span class="sort-arrow" id="res-sort-seat_no"></span></th>
+                  <th class="sortable" data-res-sort="student_name">Student<span class="sort-arrow" id="res-sort-student_name"></span></th>
+                  <th class="sortable" data-res-sort="ballots">Ballots<span class="sort-arrow" id="res-sort-ballots"></span></th>
+                  <th class="sortable" data-res-sort="total">Total Weighted Votes<span class="sort-arrow" id="res-sort-total"></span></th>
+                </tr>
+              </thead>
+              <tbody id="admin-results-tbody">
+                <tr><td colspan="5" class="muted">Loading results...</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div class="card">
           <div class="row between">
-            <h2>All Vote Records (Edit / Delete)</h2>
-            <input type="text" id="admin-search-votes" placeholder="Filter by email, class, or student..." style="min-width: 260px;" />
+            <h2>All Vote Records (Bulk Delete / Filter / Sort)</h2>
+            <span id="admin-votes-count" class="muted"></span>
           </div>
-          <table>
-            <thead>
-              <tr>
-                <th>Teacher Email</th>
-                <th>Class</th>
-                <th>Ballot #</th>
-                <th>Candidate</th>
-                <th>Weight</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="admin-votes-tbody">
-              <tr><td colspan="6" class="muted">Loading records...</td></tr>
-            </tbody>
-          </table>
+
+          <div class="toolbar">
+            <input type="text" id="admin-search-votes" placeholder="Filter by email, class, or student..." style="min-width: 240px;" />
+            <select id="admin-filter-vote-class" style="min-width: 150px;">
+              <option value="">All Classes</option>
+            </select>
+            <select id="admin-filter-weight" style="min-width: 130px;">
+              <option value="">All Weights</option>
+              <option value="1">Weight 1</option>
+              <option value="2">Weight 2</option>
+            </select>
+            <select id="admin-filter-ballot" style="min-width: 120px;">
+              <option value="">All Ballots</option>
+              <option value="1">Ballot #1</option>
+              <option value="2">Ballot #2</option>
+            </select>
+            <button id="btn-reset-vote-filters" class="small secondary">Reset</button>
+          </div>
+
+          <div id="admin-bulk-bar" class="bulk-bar hidden">
+            <span><strong id="admin-selected-count">0</strong> record(s) selected</span>
+            <div class="row">
+              <button id="btn-clear-selection" class="small secondary">Clear Selection</button>
+              <button id="btn-bulk-delete" class="danger">Delete Selected</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 36px;">
+                    <input type="checkbox" id="admin-select-all" title="Select all filtered records" />
+                  </th>
+                  <th class="sortable" data-vote-sort="voter_email">Teacher Email<span class="sort-arrow" id="vote-sort-voter_email"></span></th>
+                  <th class="sortable" data-vote-sort="class_code">Class<span class="sort-arrow" id="vote-sort-class_code"></span></th>
+                  <th class="sortable" data-vote-sort="ballot_no">Ballot #<span class="sort-arrow" id="vote-sort-ballot_no"></span></th>
+                  <th class="sortable" data-vote-sort="candidate_name">Candidate<span class="sort-arrow" id="vote-sort-candidate_name"></span></th>
+                  <th class="sortable" data-vote-sort="weight_applied">Weight<span class="sort-arrow" id="vote-sort-weight_applied"></span></th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="admin-votes-tbody">
+                <tr><td colspan="7" class="muted">Loading records...</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -312,6 +383,7 @@
       let currentUser = null;
       let isAdmin = false;
       let previewTeacherCode = null;
+      let hasInitializedPreview = false;
       let detectedTeacherCode = null;
       let allTeacherClasses = [];
       let myTeacherClasses = [];
@@ -324,6 +396,12 @@
       let myVotes = [];
       let allVotes = [];
       let votingDeadline = null;
+
+      // Admin selection & sorting state
+      let selectedVoteIds = new Set();
+      let currentFilteredVoteIds = [];
+      let resultsSort = { key: "home_class", dir: "asc" };
+      let votesSort = { key: "class_code", dir: "asc" };
 
       // DOM elements
       const loginCard = document.getElementById("login-card");
@@ -361,10 +439,34 @@
       const adminDeadlineInput = document.getElementById("admin-deadline-input");
       const btnSaveDeadline = document.getElementById("btn-save-deadline");
       const deadlineSaveMsg = document.getElementById("deadline-save-msg");
+
       const adminFilterClass = document.getElementById("admin-filter-class");
+      const adminSearchResults = document.getElementById("admin-search-results");
+      const btnResetResultsFilters = document.getElementById("btn-reset-results-filters");
+      const adminResultsCount = document.getElementById("admin-results-count");
       const adminResultsTbody = document.getElementById("admin-results-tbody");
+
       const adminSearchVotes = document.getElementById("admin-search-votes");
+      const adminFilterVoteClass = document.getElementById("admin-filter-vote-class");
+      const adminFilterWeight = document.getElementById("admin-filter-weight");
+      const adminFilterBallot = document.getElementById("admin-filter-ballot");
+      const btnResetVoteFilters = document.getElementById("btn-reset-vote-filters");
+      const adminVotesCount = document.getElementById("admin-votes-count");
+      const adminBulkBar = document.getElementById("admin-bulk-bar");
+      const adminSelectedCount = document.getElementById("admin-selected-count");
+      const btnClearSelection = document.getElementById("btn-clear-selection");
+      const btnBulkDelete = document.getElementById("btn-bulk-delete");
+      const adminSelectAll = document.getElementById("admin-select-all");
       const adminVotesTbody = document.getElementById("admin-votes-tbody");
+
+      function escapeHtml(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
 
       function isPreviewMode() {
         return Boolean(isAdmin && previewTeacherCode);
@@ -439,8 +541,10 @@
       }
 
       function getEffectiveWeight(record) {
-        if (Number(record?.weight) === 1 || Number(record?.weight) === 2) return Number(record.weight);
         if (!record) return 1;
+        const w = Number(record.weight);
+        if (w === 1 || w === 2) return w;
+
         const lessons = extractLessonsPerCycle(record);
         if (lessons !== null && lessons >= MIN_LESSONS_FOR_WEIGHT_2) return 2;
 
@@ -471,6 +575,7 @@
       }
 
       function setPreviewTeacherCode(code) {
+        hasInitializedPreview = true;
         const cleaned = isAdmin && code ? String(code).trim() : null;
         previewTeacherCode = cleaned || null;
 
@@ -500,9 +605,9 @@
           const opt = document.createElement("option");
           opt.value = code;
           opt.textContent = code;
-          if (code === previewTeacherCode) opt.selected = true;
           previewTeacherSelect.appendChild(opt);
         });
+        previewTeacherSelect.value = previewTeacherCode || "";
       }
 
       function syncPreviewUI() {
@@ -527,6 +632,8 @@
           studentSelect1.disabled = true;
           studentSelect2.disabled = true;
           btnSaveDeadline.disabled = true;
+          btnBulkDelete.disabled = true;
+          adminSelectAll.disabled = true;
         } else {
           previewBadge.classList.add("hidden");
           btnExitPreview.classList.add("hidden");
@@ -537,12 +644,14 @@
           studentSelect1.disabled = false;
           studentSelect2.disabled = false;
           btnSaveDeadline.disabled = false;
+          btnBulkDelete.disabled = false;
+          adminSelectAll.disabled = false;
         }
       }
 
       // Show OAuth URL error if present
-      const params = new URLSearchParams(window.location.search);
-      const urlErr = params.get("error_description") || params.get("error");
+      const initialParams = new URLSearchParams(window.location.search);
+      const urlErr = initialParams.get("error_description") || initialParams.get("error");
       if (urlErr) showMessage("Sign-in error: " + urlErr, true, loginMessageEl);
 
       document.getElementById("btn-login").addEventListener("click", async () => {
@@ -668,13 +777,16 @@
         if (isAdmin) {
           adminBadge.classList.remove("hidden");
           tabAdmin.classList.remove("hidden");
-          if (previewTeacherCode === null) {
-            const urlPreview = params.get("preview_teacher");
+          if (!hasInitializedPreview) {
+            hasInitializedPreview = true;
+            const liveParams = new URLSearchParams(window.location.search);
+            const urlPreview = liveParams.get("preview_teacher");
             const storedPreview = sessionStorage.getItem(PREVIEW_STORAGE_KEY);
             const candidate = (urlPreview || storedPreview || "").trim();
-            if (candidate) previewTeacherCode = candidate;
+            previewTeacherCode = candidate || null;
           }
         } else {
+          hasInitializedPreview = true;
           previewTeacherCode = null;
           sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
         }
@@ -716,6 +828,13 @@
 
         renderClassDropdown();
         renderMyVotesTable();
+
+        // Keep admin tables synced if Admin tab is currently open
+        if (isAdmin && !viewAdmin.classList.contains("hidden")) {
+          populateAdminFilterOptions();
+          renderAdminResults();
+          renderAdminVotes();
+        }
       }
 
       function renderClassDropdown() {
@@ -799,17 +918,17 @@
           previewRosterBox.classList.remove("hidden");
           if (eligible.length > 0) {
             const listHtml = eligible
-              .map((s) => `${s.seat_no ?? "-"}. ${s.name_en || ""} ${s.name_zh || ""} <span class="muted">(${s.student_code})</span>`)
+              .map((s) => `${escapeHtml(s.seat_no ?? "-")}. ${escapeHtml(s.name_en || "")} ${escapeHtml(s.name_zh || "")} <span class="muted">(${escapeHtml(s.student_code)})</span>`)
               .join(" · ");
             previewRosterBox.innerHTML = `
-              <strong>Preview Roster (${effectiveGroup} · ${matchSource} · ${eligible.length} students):</strong><br>
+              <strong>Preview Roster (${escapeHtml(effectiveGroup)} · ${escapeHtml(matchSource)} · ${eligible.length} students):</strong><br>
               ${listHtml}
             `;
           } else {
             previewRosterBox.innerHTML = `
-              <strong>Preview Roster (${effectiveGroup}):</strong>
+              <strong>Preview Roster (${escapeHtml(effectiveGroup)}):</strong>
               <span class="status-err">0 students matched</span>
-              <span class="muted"> (source=${matchSource}, groupRows=${groupRows.length}, allStudents=${allStudents.length})</span>
+              <span class="muted"> (source=${escapeHtml(matchSource)}, groupRows=${groupRows.length}, allStudents=${allStudents.length})</span>
             `;
           }
         } else {
@@ -907,12 +1026,12 @@
           );
           const tr = document.createElement("tr");
           tr.innerHTML = `
-            <td>${v.class_code}</td>
-            <td>#${v.ballot_no}</td>
-            <td>${sLabel}</td>
-            <td>${v.weight_applied}</td>
+            <td>${escapeHtml(v.class_code)}</td>
+            <td>#${escapeHtml(v.ballot_no)}</td>
+            <td>${escapeHtml(sLabel)}</td>
+            <td>${escapeHtml(v.weight_applied)}</td>
             <td>
-              <button class="small secondary" ${locked || !matchedRecord ? "disabled" : ""} onclick="editMyVote('${matchedRecord?.id ?? ""}')">Edit</button>
+              <button class="small secondary" ${locked || !matchedRecord ? "disabled" : ""} onclick="editMyVote('${escapeHtml(matchedRecord?.id ?? "")}')">Edit</button>
             </td>
           `;
           myVotesTbody.appendChild(tr);
@@ -927,6 +1046,36 @@
       };
 
       // ===== Admin Functions =====
+      function populateAdminFilterOptions() {
+        const homeClasses = [
+          ...new Set(
+            allVotes.map((v) => getStudentByCode(v.candidate_student_code)?.class_code || v.class_code)
+          ),
+        ].sort((a, b) => a.localeCompare(b));
+        const prevHome = adminFilterClass.value;
+        adminFilterClass.innerHTML = `<option value="">All Home Classes</option>`;
+        homeClasses.forEach((c) => {
+          const opt = document.createElement("option");
+          opt.value = c;
+          opt.textContent = c;
+          adminFilterClass.appendChild(opt);
+        });
+        adminFilterClass.value = homeClasses.includes(prevHome) ? prevHome : "";
+
+        const voteClasses = [...new Set(allVotes.map((v) => v.class_code).filter(Boolean))].sort((a, b) =>
+          a.localeCompare(b)
+        );
+        const prevVoteClass = adminFilterVoteClass.value;
+        adminFilterVoteClass.innerHTML = `<option value="">All Classes</option>`;
+        voteClasses.forEach((c) => {
+          const opt = document.createElement("option");
+          opt.value = c;
+          opt.textContent = c;
+          adminFilterVoteClass.appendChild(opt);
+        });
+        adminFilterVoteClass.value = voteClasses.includes(prevVoteClass) ? prevVoteClass : "";
+      }
+
       async function loadAdminData() {
         if (!isAdmin) return;
         const { data: vData, error } = await supabaseClient
@@ -937,26 +1086,17 @@
           .order("ballot_no");
 
         if (error) {
-          adminResultsTbody.innerHTML = `<tr><td colspan="5" class="status-err">${error.message}</td></tr>`;
+          adminResultsTbody.innerHTML = `<tr><td colspan="5" class="status-err">${escapeHtml(error.message)}</td></tr>`;
           return;
         }
 
         allVotes = vData || [];
-        const homeClasses = [
-          ...new Set(
-            allVotes.map((v) => getStudentByCode(v.candidate_student_code)?.class_code || v.class_code)
-          ),
-        ].sort();
-        const prevFilter = adminFilterClass.value;
-        adminFilterClass.innerHTML = `<option value="">All Home Classes</option>`;
-        homeClasses.forEach((c) => {
-          const opt = document.createElement("option");
-          opt.value = c;
-          opt.textContent = c;
-          adminFilterClass.appendChild(opt);
-        });
-        adminFilterClass.value = prevFilter;
 
+        // Prune any selected IDs that no longer exist
+        const validIds = new Set(allVotes.map((v) => String(v.id)));
+        selectedVoteIds = new Set([...selectedVoteIds].filter((id) => validIds.has(id)));
+
+        populateAdminFilterOptions();
         renderAdminResults();
         renderAdminVotes();
       }
@@ -982,11 +1122,66 @@
         showMessage("Deadline updated!", false, deadlineSaveMsg);
       });
 
+      // Results filters & sort listeners
       adminFilterClass.addEventListener("change", renderAdminResults);
+      adminSearchResults.addEventListener("input", renderAdminResults);
+      btnResetResultsFilters.addEventListener("click", () => {
+        adminFilterClass.value = "";
+        adminSearchResults.value = "";
+        renderAdminResults();
+      });
+
+      document.querySelectorAll("th[data-res-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const key = th.getAttribute("data-res-sort");
+          if (resultsSort.key === key) {
+            resultsSort.dir = resultsSort.dir === "asc" ? "desc" : "asc";
+          } else {
+            resultsSort.key = key;
+            resultsSort.dir = key === "ballots" || key === "total" ? "desc" : "asc";
+          }
+          renderAdminResults();
+        });
+      });
+
+      // Vote records filters & sort listeners
       adminSearchVotes.addEventListener("input", renderAdminVotes);
+      adminFilterVoteClass.addEventListener("change", renderAdminVotes);
+      adminFilterWeight.addEventListener("change", renderAdminVotes);
+      adminFilterBallot.addEventListener("change", renderAdminVotes);
+      btnResetVoteFilters.addEventListener("click", () => {
+        adminSearchVotes.value = "";
+        adminFilterVoteClass.value = "";
+        adminFilterWeight.value = "";
+        adminFilterBallot.value = "";
+        renderAdminVotes();
+      });
+
+      document.querySelectorAll("th[data-vote-sort]").forEach((th) => {
+        th.addEventListener("click", () => {
+          const key = th.getAttribute("data-vote-sort");
+          if (votesSort.key === key) {
+            votesSort.dir = votesSort.dir === "asc" ? "desc" : "asc";
+          } else {
+            votesSort.key = key;
+            votesSort.dir = key === "weight_applied" || key === "ballot_no" ? "desc" : "asc";
+          }
+          renderAdminVotes();
+        });
+      });
+
+      function updateSortArrows(prefix, sortState) {
+        document.querySelectorAll(`span[id^="${prefix}-sort-"]`).forEach((el) => {
+          el.textContent = "";
+        });
+        const active = document.getElementById(`${prefix}-sort-${sortState.key}`);
+        if (active) active.textContent = sortState.dir === "asc" ? "▲" : "▼";
+      }
 
       function renderAdminResults() {
+        updateSortArrows("res", resultsSort);
         const filterCls = adminFilterClass.value;
+        const q = adminSearchResults.value.trim().toLowerCase();
         const agg = {};
 
         allVotes.forEach((v) => {
@@ -999,6 +1194,9 @@
             agg[key] = {
               home_class: homeClass,
               code: v.candidate_student_code,
+              seat_no: Number(s?.seat_no) || 0,
+              seat_label: s?.seat_no ?? "-",
+              student_name: s ? `${s.name_en || ""} ${s.name_zh || ""}`.trim() : v.candidate_student_code,
               ballots: 0,
               total: 0,
               sources: new Set(),
@@ -1009,9 +1207,29 @@
           agg[key].sources.add(v.class_code);
         });
 
-        const rows = Object.values(agg).sort((a, b) =>
-          a.home_class.localeCompare(b.home_class) || b.total - a.total
-        );
+        let rows = Object.values(agg);
+        if (q) {
+          rows = rows.filter((r) => {
+            const sourcesText = [...r.sources].join(" ").toLowerCase();
+            return (
+              r.home_class.toLowerCase().includes(q) ||
+              r.student_name.toLowerCase().includes(q) ||
+              r.code.toLowerCase().includes(q) ||
+              sourcesText.includes(q)
+            );
+          });
+        }
+
+        const dir = resultsSort.dir === "asc" ? 1 : -1;
+        rows.sort((a, b) => {
+          const k = resultsSort.key;
+          if (k === "seat_no" || k === "ballots" || k === "total") {
+            return (a[k] - b[k]) * dir || a.home_class.localeCompare(b.home_class);
+          }
+          return String(a[k]).localeCompare(String(b[k])) * dir || b.total - a.total;
+        });
+
+        adminResultsCount.textContent = `${rows.length} candidate(s)`;
 
         if (rows.length === 0) {
           adminResultsTbody.innerHTML = `<tr><td colspan="5" class="muted">No votes recorded.</td></tr>`;
@@ -1020,59 +1238,154 @@
 
         adminResultsTbody.innerHTML = "";
         rows.forEach((r) => {
-          const s = getStudentByCode(r.code);
           const sourcesText = [...r.sources].join(", ");
           const tr = document.createElement("tr");
           tr.innerHTML = `
-            <td>${r.home_class} <span class="muted">(${sourcesText})</span></td>
-            <td>${s?.seat_no ?? "-"}</td>
-            <td>${s ? `${s.name_en || ""} ${s.name_zh || ""}` : r.code}</td>
-            <td>${r.ballots}</td>
-            <td><strong>${r.total}</strong></td>
+            <td>${escapeHtml(r.home_class)} <span class="muted">(${escapeHtml(sourcesText)})</span></td>
+            <td>${escapeHtml(r.seat_label)}</td>
+            <td>${escapeHtml(r.student_name)}</td>
+            <td>${escapeHtml(r.ballots)}</td>
+            <td><strong>${escapeHtml(r.total)}</strong></td>
           `;
           adminResultsTbody.appendChild(tr);
         });
       }
 
+      function syncBulkUI() {
+        const count = selectedVoteIds.size;
+        adminSelectedCount.textContent = String(count);
+        adminBulkBar.classList.toggle("hidden", count === 0);
+
+        if (currentFilteredVoteIds.length === 0) {
+          adminSelectAll.checked = false;
+          adminSelectAll.indeterminate = false;
+          return;
+        }
+        const selectedInView = currentFilteredVoteIds.filter((id) => selectedVoteIds.has(id)).length;
+        adminSelectAll.checked = selectedInView === currentFilteredVoteIds.length;
+        adminSelectAll.indeterminate = selectedInView > 0 && selectedInView < currentFilteredVoteIds.length;
+      }
+
+      adminSelectAll.addEventListener("change", () => {
+        if (isPreviewMode()) return;
+        if (adminSelectAll.checked) {
+          currentFilteredVoteIds.forEach((id) => selectedVoteIds.add(id));
+        } else {
+          currentFilteredVoteIds.forEach((id) => selectedVoteIds.delete(id));
+        }
+        renderAdminVotes();
+      });
+
+      btnClearSelection.addEventListener("click", () => {
+        selectedVoteIds.clear();
+        renderAdminVotes();
+      });
+
+      btnBulkDelete.addEventListener("click", async () => {
+        if (isPreviewMode()) {
+          alert("Read-only preview mode: cannot delete votes.");
+          return;
+        }
+        const ids = [...selectedVoteIds];
+        if (ids.length === 0) return;
+        if (!confirm(`Delete ${ids.length} selected vote record(s)? This cannot be undone.`)) return;
+
+        btnBulkDelete.disabled = true;
+        const { error } = await supabaseClient.from("votes").delete().in("id", ids);
+        btnBulkDelete.disabled = false;
+
+        if (error) {
+          alert("Bulk delete failed: " + error.message);
+          return;
+        }
+        selectedVoteIds.clear();
+        await loadAdminData();
+        await loadInitialData();
+      });
+
       function renderAdminVotes() {
+        updateSortArrows("vote", votesSort);
         const q = adminSearchVotes.value.trim().toLowerCase();
-        const filtered = allVotes.filter((v) => {
-          if (!q) return true;
-          const s = getStudentByCode(v.candidate_student_code);
-          const sName = s ? `${s.name_en || ""} ${s.name_zh || ""}`.toLowerCase() : "";
-          const homeClass = (s?.class_code || "").toLowerCase();
-          return (
-            v.voter_email.toLowerCase().includes(q) ||
-            v.class_code.toLowerCase().includes(q) ||
-            homeClass.includes(q) ||
-            v.candidate_student_code.toLowerCase().includes(q) ||
-            sName.includes(q)
-          );
+        const clsFilter = adminFilterVoteClass.value;
+        const weightFilter = adminFilterWeight.value;
+        const ballotFilter = adminFilterBallot.value;
+
+        let filtered = allVotes
+          .map((v) => {
+            const s = getStudentByCode(v.candidate_student_code);
+            const candidateName = s
+              ? `${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}`.trim()
+              : v.candidate_student_code;
+            const homeClass = s?.class_code || "";
+            return { ...v, _candidateName: candidateName, _homeClass: homeClass };
+          })
+          .filter((v) => {
+            if (clsFilter && v.class_code !== clsFilter) return false;
+            if (weightFilter && String(v.weight_applied) !== weightFilter) return false;
+            if (ballotFilter && String(v.ballot_no) !== ballotFilter) return false;
+            if (!q) return true;
+            return (
+              String(v.voter_email || "").toLowerCase().includes(q) ||
+              String(v.class_code || "").toLowerCase().includes(q) ||
+              v._homeClass.toLowerCase().includes(q) ||
+              String(v.candidate_student_code || "").toLowerCase().includes(q) ||
+              v._candidateName.toLowerCase().includes(q)
+            );
+          });
+
+        const dir = votesSort.dir === "asc" ? 1 : -1;
+        filtered.sort((a, b) => {
+          const k = votesSort.key;
+          if (k === "ballot_no" || k === "weight_applied") {
+            return (Number(a[k]) - Number(b[k])) * dir || String(a.class_code).localeCompare(String(b.class_code));
+          }
+          if (k === "candidate_name") {
+            return a._candidateName.localeCompare(b._candidateName) * dir;
+          }
+          return String(a[k] ?? "").localeCompare(String(b[k] ?? "")) * dir;
         });
 
+        currentFilteredVoteIds = filtered.map((v) => String(v.id));
+        adminVotesCount.textContent = `Showing ${filtered.length} of ${allVotes.length} record(s)`;
+
         if (filtered.length === 0) {
-          adminVotesTbody.innerHTML = `<tr><td colspan="6" class="muted">No matching records.</td></tr>`;
+          adminVotesTbody.innerHTML = `<tr><td colspan="7" class="muted">No matching records.</td></tr>`;
+          syncBulkUI();
           return;
         }
 
         const locked = isPreviewMode();
         adminVotesTbody.innerHTML = "";
         filtered.forEach((v) => {
-          const s = getStudentByCode(v.candidate_student_code);
-          const sLabel = s ? `${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}` : v.candidate_student_code;
+          const idStr = String(v.id);
+          const isChecked = selectedVoteIds.has(idStr);
           const tr = document.createElement("tr");
           tr.innerHTML = `
-            <td>${v.voter_email}</td>
-            <td>${v.class_code}</td>
-            <td>#${v.ballot_no}</td>
-            <td>${sLabel}</td>
-            <td>${v.weight_applied}</td>
             <td>
-              <button class="danger" ${locked ? "disabled" : ""} onclick="adminDeleteVote('${v.id}')">Delete</button>
+              <input type="checkbox" class="vote-row-cb" data-id="${escapeHtml(idStr)}" ${isChecked ? "checked" : ""} ${locked ? "disabled" : ""} />
+            </td>
+            <td>${escapeHtml(v.voter_email)}</td>
+            <td>${escapeHtml(v.class_code)}</td>
+            <td>#${escapeHtml(v.ballot_no)}</td>
+            <td>${escapeHtml(v._candidateName)}</td>
+            <td>${escapeHtml(v.weight_applied)}</td>
+            <td>
+              <button class="danger" ${locked ? "disabled" : ""} onclick="adminDeleteVote('${escapeHtml(idStr)}')">Delete</button>
             </td>
           `;
           adminVotesTbody.appendChild(tr);
         });
+
+        adminVotesTbody.querySelectorAll(".vote-row-cb").forEach((cb) => {
+          cb.addEventListener("change", (e) => {
+            const id = e.target.getAttribute("data-id");
+            if (e.target.checked) selectedVoteIds.add(id);
+            else selectedVoteIds.delete(id);
+            syncBulkUI();
+          });
+        });
+
+        syncBulkUI();
       }
 
       window.adminDeleteVote = async (id) => {
@@ -1083,6 +1396,7 @@
         if (!confirm("Delete this vote record?")) return;
         const { error } = await supabaseClient.from("votes").delete().eq("id", id);
         if (error) { alert("Delete failed: " + error.message); return; }
+        selectedVoteIds.delete(String(id));
         await loadAdminData();
         await loadInitialData();
       };
@@ -1101,6 +1415,7 @@
           } else {
             currentUser = null;
             previewTeacherCode = null;
+            hasInitializedPreview = false;
             loginCard.classList.remove("hidden");
             appWrapper.classList.add("hidden");
           }
