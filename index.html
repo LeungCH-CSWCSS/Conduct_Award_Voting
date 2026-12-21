@@ -21,6 +21,10 @@
         margin-bottom: 16px;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
       }
+      .preview-card {
+        background: #fffbeb;
+        border: 1px solid #f59e0b;
+      }
       h1 { margin: 0 0 6px; font-size: 24px; }
       h2 { margin: 0 0 12px; font-size: 19px; }
       h3 { margin: 16px 0 8px; font-size: 16px; }
@@ -48,6 +52,7 @@
         border-radius: 8px;
         border: 1px solid #d1d5db;
         min-width: 240px;
+        background: #fff;
       }
       .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
       .between { justify-content: space-between; }
@@ -70,6 +75,7 @@
       }
       .badge.closed { background: #fee2e2; color: #991b1b; }
       .badge.open { background: #d1fae5; color: #065f46; }
+      .badge.preview { background: #fef3c7; color: #92400e; }
       .status-ok { color: #059669; font-weight: 600; font-size: 14px; }
       .status-err { color: #dc2626; font-weight: 600; font-size: 14px; }
       .hidden { display: none; }
@@ -128,8 +134,27 @@
             Signed in as: <strong id="user-email"></strong>
             <span id="teacher-code-badge" class="badge" style="margin-left: 8px;"></span>
             <span id="admin-badge" class="badge hidden" style="margin-left: 4px; background: #fef3c7; color: #92400e;">Admin</span>
+            <span id="preview-badge" class="badge preview hidden" style="margin-left: 4px;"></span>
           </div>
           <button id="btn-logout" class="secondary">Sign Out</button>
+        </div>
+      </div>
+
+      <!-- Admin Read-Only Teacher Role Preview Bar -->
+      <div id="admin-preview-card" class="card preview-card hidden">
+        <div class="row between">
+          <div>
+            <strong>Admin Read-Only Role Preview</strong>
+            <p id="preview-status-text" class="muted" style="margin-top: 4px;">
+              Viewing as your own account. Select a teacher code to preview their classes, students, and submitted votes (read-only).
+            </p>
+          </div>
+          <div class="row">
+            <select id="preview-teacher-select" aria-label="Preview teacher role">
+              <option value="">-- Myself (Admin) --</option>
+            </select>
+            <button id="btn-exit-preview" class="secondary hidden">Exit Preview</button>
+          </div>
         </div>
       </div>
 
@@ -147,8 +172,12 @@
             Each eligible teacher has <strong>2 votes</strong> per eligible class. Mapped group/elective classes or classes with <strong>&ge; 5 lessons/cycle</strong> get <strong>weight 2</strong>.
           </p>
 
+          <div id="preview-readonly-banner" class="status-err hidden" style="margin-bottom: 12px;">
+            Read-only preview mode is active. Voting, editing, and admin mutations are disabled.
+          </div>
+
           <div id="unrecognized-warning" class="status-err hidden" style="margin-bottom: 12px;">
-            Your account initial could not be matched automatically to a teacher code. Please contact the administrator.
+            Account could not be matched automatically to a teacher code in teacher_classes.
           </div>
 
           <div class="form-group">
@@ -264,22 +293,23 @@
       // ============================================================================================
 
       const MIN_LESSONS_FOR_WEIGHT_2 = 5;
+      const PREVIEW_STORAGE_KEY = "conduct_preview_teacher_code";
 
       const { createClient } = window.supabase;
       const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
       let currentUser = null;
       let isAdmin = false;
+      let previewTeacherCode = null; // Admin-only read-only teacher_code override
       let detectedTeacherCode = null;
       let allTeacherClasses = [];
       let myTeacherClasses = [];
       let allStudents = [];
       let teachingGroupStudents = [];
-      let mappingByTeacherClassId = new Map(); // teacher_classes_id -> mappingRow
-      let mappedGroupKeySet = new Set(); // normGroupKey(group_code)
-      let groupCodeNormalizedMap = new Map(); // normGroupKey -> Set(raw group_code)
-      let homeClassSet = new Set();
-      let studentMap = new Map(); // normCode -> student
+      let mappingByTeacherClassId = new Map();
+      let mappedGroupKeySet = new Set();
+      let groupCodeNormalizedMap = new Map();
+      let studentMap = new Map();
       let myVotes = [];
       let allVotes = [];
       let votingDeadline = null;
@@ -290,10 +320,17 @@
       const userEmailEl = document.getElementById("user-email");
       const teacherCodeBadge = document.getElementById("teacher-code-badge");
       const adminBadge = document.getElementById("admin-badge");
+      const previewBadge = document.getElementById("preview-badge");
       const loginMessageEl = document.getElementById("login-message");
       const deadlineDisplay = document.getElementById("deadline-display");
       const deadlineBadge = document.getElementById("deadline-badge");
       const deadlineText = document.getElementById("deadline-text");
+
+      const adminPreviewCard = document.getElementById("admin-preview-card");
+      const previewTeacherSelect = document.getElementById("preview-teacher-select");
+      const btnExitPreview = document.getElementById("btn-exit-preview");
+      const previewStatusText = document.getElementById("preview-status-text");
+      const previewReadonlyBanner = document.getElementById("preview-readonly-banner");
 
       const tabVote = document.getElementById("tab-vote");
       const tabAdmin = document.getElementById("tab-admin");
@@ -316,6 +353,10 @@
       const adminResultsTbody = document.getElementById("admin-results-tbody");
       const adminSearchVotes = document.getElementById("admin-search-votes");
       const adminVotesTbody = document.getElementById("admin-votes-tbody");
+
+      function isPreviewMode() {
+        return Boolean(isAdmin && previewTeacherCode);
+      }
 
       function normCode(val) {
         return String(val ?? "").trim().toLowerCase();
@@ -375,24 +416,15 @@
 
       function getEffectiveWeight(record) {
         if (!record) return 1;
-
         const lessons = extractLessonsPerCycle(record);
-        if (lessons !== null && lessons >= MIN_LESSONS_FOR_WEIGHT_2) {
-          return 2;
-        }
+        if (lessons !== null && lessons >= MIN_LESSONS_FOR_WEIGHT_2) return 2;
 
         const hasMapping = mappingByTeacherClassId.has(Number(record.id));
         const effectiveCode = resolveGroupCode(record);
         const normEff = normGroupKey(effectiveCode);
-        const isGroupMember =
-          hasMapping ||
-          mappedGroupKeySet.has(normEff) ||
-          groupCodeNormalizedMap.has(normEff);
-
-        if (isGroupMember) {
+        if (hasMapping || mappedGroupKeySet.has(normEff) || groupCodeNormalizedMap.has(normEff)) {
           return 2;
         }
-
         return 1;
       }
 
@@ -413,6 +445,73 @@
         adminDeadlineInput.value = votingDeadline.slice(0, 16);
       }
 
+      function setPreviewTeacherCode(code) {
+        const cleaned = isAdmin && code ? String(code).trim() : null;
+        previewTeacherCode = cleaned || null;
+
+        const url = new URL(window.location.href);
+        if (previewTeacherCode) {
+          sessionStorage.setItem(PREVIEW_STORAGE_KEY, previewTeacherCode);
+          url.searchParams.set("preview_teacher", previewTeacherCode);
+        } else {
+          sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
+          url.searchParams.delete("preview_teacher");
+        }
+        window.history.replaceState({}, "", url.toString());
+        loadInitialData();
+      }
+
+      function populatePreviewSelect() {
+        const codes = [
+          ...new Set(
+            allTeacherClasses
+              .map((r) => String(r.teacher_code ?? "").trim())
+              .filter(Boolean)
+          ),
+        ].sort((a, b) => a.localeCompare(b));
+
+        previewTeacherSelect.innerHTML = `<option value="">-- Myself (Admin) --</option>`;
+        codes.forEach((code) => {
+          const opt = document.createElement("option");
+          opt.value = code;
+          opt.textContent = code;
+          if (code === previewTeacherCode) opt.selected = true;
+          previewTeacherSelect.appendChild(opt);
+        });
+      }
+
+      function syncPreviewUI() {
+        if (!isAdmin) {
+          adminPreviewCard.classList.add("hidden");
+          previewBadge.classList.add("hidden");
+          previewReadonlyBanner.classList.add("hidden");
+          btnSaveDeadline.disabled = false;
+          return;
+        }
+
+        adminPreviewCard.classList.remove("hidden");
+        populatePreviewSelect();
+
+        if (isPreviewMode()) {
+          previewBadge.textContent = `Preview: ${previewTeacherCode} (Read-Only)`;
+          previewBadge.classList.remove("hidden");
+          btnExitPreview.classList.remove("hidden");
+          previewReadonlyBanner.classList.remove("hidden");
+          previewStatusText.textContent = `Read-only preview active for teacher "${previewTeacherCode}". Mutations are blocked.`;
+          studentSelect1.disabled = true;
+          studentSelect2.disabled = true;
+          btnSaveDeadline.disabled = true;
+        } else {
+          previewBadge.classList.add("hidden");
+          btnExitPreview.classList.add("hidden");
+          previewReadonlyBanner.classList.add("hidden");
+          previewStatusText.textContent = "Viewing as your own account. Select a teacher code to preview their page (read-only).";
+          studentSelect1.disabled = false;
+          studentSelect2.disabled = false;
+          btnSaveDeadline.disabled = false;
+        }
+      }
+
       // Show OAuth URL error if present
       const params = new URLSearchParams(window.location.search);
       const urlErr = params.get("error_description") || params.get("error");
@@ -427,8 +526,17 @@
       });
 
       document.getElementById("btn-logout").addEventListener("click", async () => {
+        sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
         await supabaseClient.auth.signOut();
         window.location.href = window.location.origin + window.location.pathname;
+      });
+
+      previewTeacherSelect.addEventListener("change", (e) => {
+        setPreviewTeacherCode(e.target.value);
+      });
+
+      btnExitPreview.addEventListener("click", () => {
+        setPreviewTeacherCode(null);
       });
 
       tabVote.addEventListener("click", () => {
@@ -475,7 +583,7 @@
           tgmRes,
           { data: setData },
           { data: admData },
-          { data: vData, error: vErr },
+          allVotesRes,
         ] = await Promise.all([
           fetchAllRows("teacher_classes", ["class_code"]),
           fetchAllRows("students", ["class_code", "seat_no"]),
@@ -483,17 +591,18 @@
           fetchAllRows("teacher_group_mappings", [], "teacher_classes_id, group_code, note"),
           supabaseClient.from("settings").select("*").eq("key", "voting_deadline").maybeSingle(),
           supabaseClient.from("admin_users").select("email").ilike("email", emailLower).maybeSingle(),
-          supabaseClient.from("votes").select("*").ilike("voter_email", emailLower).order("class_code").order("ballot_no"),
+          fetchAllRows("votes", ["class_code", "ballot_no"]),
         ]);
 
         if (tcRes.error) { showMessage("Failed to load classes: " + tcRes.error.message, true); return; }
         if (sRes.error) { showMessage("Failed to load students: " + sRes.error.message, true); return; }
         if (tgsRes.error) { showMessage("Failed to load teaching groups: " + tgsRes.error.message, true); return; }
-        if (vErr) { showMessage("Failed to load votes: " + vErr.message, true); return; }
+        if (allVotesRes.error) { showMessage("Failed to load votes: " + allVotesRes.error.message, true); return; }
 
         allTeacherClasses = tcRes.data || [];
         allStudents = sRes.data || [];
         teachingGroupStudents = tgsRes.data || [];
+        allVotes = allVotesRes.data || [];
 
         mappingByTeacherClassId = new Map();
         mappedGroupKeySet = new Set();
@@ -515,8 +624,6 @@
           groupCodeNormalizedMap.get(k).add(r.group_code);
         });
 
-        homeClassSet = new Set(allStudents.map((s) => normCode(s.class_code)).filter(Boolean));
-
         studentMap = new Map();
         allStudents.forEach((s) => {
           const raw = String(s.student_code ?? "").trim();
@@ -525,7 +632,6 @@
             studentMap.set(normCode(raw), s);
           }
         });
-        myVotes = vData || [];
 
         votingDeadline = setData?.value || null;
         updateDeadlineUI();
@@ -534,22 +640,50 @@
         if (isAdmin) {
           adminBadge.classList.remove("hidden");
           tabAdmin.classList.remove("hidden");
+          if (previewTeacherCode === null) {
+            const urlPreview = params.get("preview_teacher");
+            const storedPreview = sessionStorage.getItem(PREVIEW_STORAGE_KEY);
+            const candidate = (urlPreview || storedPreview || "").trim();
+            if (candidate) previewTeacherCode = candidate;
+          }
+        } else {
+          previewTeacherCode = null;
+          sessionStorage.removeItem(PREVIEW_STORAGE_KEY);
         }
 
-        myTeacherClasses = allTeacherClasses.filter((r) => {
-          const tcCode = normCode(r.teacher_code);
-          const tcEmail = normCode(r.teacher_email);
-          return tcEmail === emailLower || tcCode === emailInitial;
-        });
+        syncPreviewUI();
 
-        if (myTeacherClasses.length > 0) {
-          detectedTeacherCode = myTeacherClasses[0].teacher_code;
-          teacherCodeBadge.textContent = `Teacher: ${detectedTeacherCode}`;
-          unrecognizedWarning.classList.add("hidden");
+        if (isPreviewMode()) {
+          const targetCodeNorm = normCode(previewTeacherCode);
+          myTeacherClasses = allTeacherClasses.filter((r) => normCode(r.teacher_code) === targetCodeNorm);
+          detectedTeacherCode = myTeacherClasses[0]?.teacher_code || previewTeacherCode;
+          teacherCodeBadge.textContent = `Preview Teacher: ${detectedTeacherCode}`;
+          unrecognizedWarning.classList.toggle("hidden", myTeacherClasses.length > 0);
+
+          const matchedEmails = new Set(
+            myTeacherClasses.map((r) => normCode(r.teacher_email)).filter(Boolean)
+          );
+          myVotes = allVotes.filter((v) => {
+            const vEmail = normCode(v.voter_email);
+            const vPrefix = vEmail.split("@")[0];
+            return matchedEmails.has(vEmail) || vPrefix === targetCodeNorm;
+          });
         } else {
-          detectedTeacherCode = emailInitial;
-          teacherCodeBadge.textContent = `Initial: ${emailInitial}`;
-          unrecognizedWarning.classList.remove("hidden");
+          myTeacherClasses = allTeacherClasses.filter((r) => {
+            const tcCode = normCode(r.teacher_code);
+            const tcEmail = normCode(r.teacher_email);
+            return tcEmail === emailLower || tcCode === emailInitial;
+          });
+          if (myTeacherClasses.length > 0) {
+            detectedTeacherCode = myTeacherClasses[0].teacher_code;
+            teacherCodeBadge.textContent = `Teacher: ${detectedTeacherCode}`;
+            unrecognizedWarning.classList.add("hidden");
+          } else {
+            detectedTeacherCode = emailInitial;
+            teacherCodeBadge.textContent = `Initial: ${emailInitial}`;
+            unrecognizedWarning.classList.remove("hidden");
+          }
+          myVotes = allVotes.filter((v) => normCode(v.voter_email) === emailLower);
         }
 
         renderClassDropdown();
@@ -574,8 +708,10 @@
           opt.textContent = `${effectiveGroup}${mappedNote} · Weight ${weight}${lessonText}${c.is_ct ? ", Class Teacher" : ""} [${count}/2 voted]`;
           classSelect.appendChild(opt);
         });
-        if (prevVal) {
+        if (prevVal && myTeacherClasses.some((c) => String(c.id) === prevVal)) {
           classSelect.value = prevVal;
+          classSelect.dispatchEvent(new Event("change"));
+        } else {
           classSelect.dispatchEvent(new Event("change"));
         }
       }
@@ -607,9 +743,7 @@
           const studentCodeNormSet = new Set(groupRows.map((row) => normCode(row.student_code)));
           const matched = allStudents.filter((s) => studentCodeNormSet.has(normCode(s.student_code)));
           eligible = matched.filter((s) => s.eligible !== false);
-          if (eligible.length === 0 && matched.length > 0) {
-            eligible = matched;
-          }
+          if (eligible.length === 0 && matched.length > 0) eligible = matched;
         } else {
           const matched = allStudents.filter((s) => normCode(s.class_code) === normCode(effectiveGroup));
           eligible = matched.filter((s) => s.eligible !== false);
@@ -643,6 +777,13 @@
 
       function updateSubmitButtonState() {
         const record = getTeacherClassById(classSelect.value);
+        if (isPreviewMode()) {
+          btnSubmit.disabled = true;
+          if (record) {
+            showMessage(`Read-only preview for ${previewTeacherCode}: saving votes is disabled.`, true);
+          }
+          return;
+        }
         const past = isPastDeadline() && !isAdmin;
         btnSubmit.disabled = !record || past || (!studentSelect1.value && !studentSelect2.value);
         if (past && record) {
@@ -654,6 +795,10 @@
       studentSelect2.addEventListener("change", updateSubmitButtonState);
 
       btnSubmit.addEventListener("click", async () => {
+        if (isPreviewMode()) {
+          showMessage("Read-only preview mode: cannot save votes.", true);
+          return;
+        }
         const record = getTeacherClassById(classSelect.value);
         const s1 = studentSelect1.value;
         const s2 = studentSelect2.value;
@@ -698,7 +843,7 @@
           myVotesTbody.innerHTML = `<tr><td colspan="5" class="muted">No votes submitted yet.</td></tr>`;
           return;
         }
-        const past = isPastDeadline() && !isAdmin;
+        const locked = isPreviewMode() || (isPastDeadline() && !isAdmin);
         myVotesTbody.innerHTML = "";
         myVotes.forEach((v) => {
           const s = getStudentByCode(v.candidate_student_code);
@@ -713,7 +858,7 @@
             <td>${sLabel}</td>
             <td>${v.weight_applied}</td>
             <td>
-              <button class="small secondary" ${past || !matchedRecord ? "disabled" : ""} onclick="editMyVote('${matchedRecord?.id ?? ""}')">Edit</button>
+              <button class="small secondary" ${locked || !matchedRecord ? "disabled" : ""} onclick="editMyVote('${matchedRecord?.id ?? ""}')">Edit</button>
             </td>
           `;
           myVotesTbody.appendChild(tr);
@@ -721,7 +866,7 @@
       }
 
       window.editMyVote = (tcId) => {
-        if (!tcId) return;
+        if (isPreviewMode() || !tcId) return;
         classSelect.value = String(tcId);
         classSelect.dispatchEvent(new Event("change"));
         window.scrollTo({ top: 0, behavior: "smooth" });
@@ -763,6 +908,10 @@
       }
 
       btnSaveDeadline.addEventListener("click", async () => {
+        if (isPreviewMode()) {
+          showMessage("Exit preview mode before changing deadline.", true, deadlineSaveMsg);
+          return;
+        }
         const val = adminDeadlineInput.value;
         if (!val) return;
         const { error } = await supabaseClient
@@ -852,6 +1001,7 @@
           return;
         }
 
+        const locked = isPreviewMode();
         adminVotesTbody.innerHTML = "";
         filtered.forEach((v) => {
           const s = getStudentByCode(v.candidate_student_code);
@@ -864,7 +1014,7 @@
             <td>${sLabel}</td>
             <td>${v.weight_applied}</td>
             <td>
-              <button class="danger" onclick="adminDeleteVote('${v.id}')">Delete</button>
+              <button class="danger" ${locked ? "disabled" : ""} onclick="adminDeleteVote('${v.id}')">Delete</button>
             </td>
           `;
           adminVotesTbody.appendChild(tr);
@@ -872,6 +1022,10 @@
       }
 
       window.adminDeleteVote = async (id) => {
+        if (isPreviewMode()) {
+          alert("Read-only preview mode: cannot delete votes.");
+          return;
+        }
         if (!confirm("Delete this vote record?")) return;
         const { error } = await supabaseClient.from("votes").delete().eq("id", id);
         if (error) { alert("Delete failed: " + error.message); return; }
@@ -892,6 +1046,7 @@
             await loadInitialData();
           } else {
             currentUser = null;
+            previewTeacherCode = null;
             loginCard.classList.remove("hidden");
             appWrapper.classList.add("hidden");
           }
