@@ -272,6 +272,7 @@
       let allTeacherClasses = [];
       let myTeacherClasses = [];
       let allStudents = [];
+      let teachingGroupStudents = []; // 新增：存放教學組別名單
       let studentMap = {};
       let myVotes = [];
       let allVotes = [];
@@ -377,12 +378,14 @@
         const [
           { data: tcData, error: tcErr },
           { data: sData, error: sErr },
+          { data: tgsData, error: tgsErr }, // 新增查詢教學組別
           { data: setData },
           { data: admData },
           { data: vData, error: vErr },
         ] = await Promise.all([
           supabaseClient.from("teacher_classes").select("*").order("class_code"),
           supabaseClient.from("students").select("*").order("class_code").order("seat_no"),
+          supabaseClient.from("teaching_group_students").select("group_code, student_code, home_class"),
           supabaseClient.from("settings").select("*").eq("key", "voting_deadline").maybeSingle(),
           supabaseClient.from("admin_users").select("email").ilike("email", emailLower).maybeSingle(),
           supabaseClient.from("votes").select("*").ilike("voter_email", emailLower).order("class_code").order("ballot_no"),
@@ -390,10 +393,12 @@
 
         if (tcErr) { showMessage("Failed to load classes: " + tcErr.message, true); return; }
         if (sErr) { showMessage("Failed to load students: " + sErr.message, true); return; }
+        if (tgsErr) { showMessage("Failed to load teaching groups: " + tgsErr.message, true); return; }
         if (vErr) { showMessage("Failed to load votes: " + vErr.message, true); return; }
 
         allTeacherClasses = tcData || [];
         allStudents = sData || [];
+        teachingGroupStudents = tgsData || [];
         studentMap = {};
         allStudents.forEach((s) => { studentMap[s.student_code] = s; });
         myVotes = vData || [];
@@ -462,9 +467,21 @@
           weightBadge.classList.remove("hidden");
         }
 
-        const eligible = allStudents.filter((s) => s.class_code === cls && s.eligible);
+        // 先檢查是否屬於 teaching_group_students（教學組別）
+        const groupRows = teachingGroupStudents.filter((row) => row.group_code === cls);
+        let eligible = [];
+
+        if (groupRows.length > 0) {
+          const studentCodeSet = new Set(groupRows.map((row) => row.student_code));
+          eligible = allStudents.filter((s) => studentCodeSet.has(s.student_code) && s.eligible);
+        } else {
+          // 否則照原本方式用原班別 class_code 篩選
+          eligible = allStudents.filter((s) => s.class_code === cls && s.eligible);
+        }
+
         eligible.forEach((s) => {
-          const label = `${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}`.trim();
+          const prefix = groupRows.length > 0 ? `${s.class_code} ` : "";
+          const label = `${prefix}${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}`.trim();
           const opt1 = document.createElement("option");
           opt1.value = s.student_code;
           opt1.textContent = label;
