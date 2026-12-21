@@ -153,8 +153,8 @@ btnSubmit.addEventListener("click", async () => {
   const { error } = await supabaseClient.from("votes").insert({
     voter_email: currentUser.email,
     class_code: cls,
-    student_code: stuCode,
-    weight,
+    candidate_student_code: stuCode,
+    weight_applied: weight,
   });
 
   if (error) {
