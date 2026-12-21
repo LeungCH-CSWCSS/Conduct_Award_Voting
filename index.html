@@ -144,7 +144,7 @@
         <div class="card">
           <h2>Cast Your Votes</h2>
           <p class="muted" style="margin-bottom: 14px;">
-            Each eligible teacher has <strong>2 votes</strong> per eligible class. Elective/group subject teachers default to <strong>weight 2</strong>. You may review and edit your votes below before the deadline.
+            Each eligible teacher has <strong>2 votes</strong> per eligible class. Elective/group teachers or teachers with <strong>&ge; 5 lessons/cycle</strong> get <strong>weight 2</strong>.
           </p>
 
           <div id="unrecognized-warning" class="status-err hidden" style="margin-bottom: 12px;">
@@ -263,6 +263,13 @@
       const SUPABASE_ANON_KEY = "sb_publishable_utD0PPhg8V8xoHNm2yNq5w_znB0Gi_t";
       // ============================================================================================
 
+      const MIN_LESSONS_FOR_WEIGHT_2 = 5;
+
+      // 可依需要補充「老師代號__班別」權重覆寫（例如已知 >= 5 節課但資料庫 weight 仍為 1）
+      const TEACHER_CLASS_WEIGHT_OVERRIDES = {
+        "yeungtk__1a": 2,
+      };
+
       const { createClient } = window.supabase;
       const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -273,9 +280,9 @@
       let myTeacherClasses = [];
       let allStudents = [];
       let teachingGroupStudents = [];
-      let groupCodeSet = new Set();
+      let groupCodeNormalizedMap = new Map(); // normKey -> Set(raw group_code)
       let homeClassSet = new Set();
-      let studentMap = {};
+      let studentMap = new Map(); // normCode -> student
       let myVotes = [];
       let allVotes = [];
       let votingDeadline = null;
@@ -313,6 +320,24 @@
       const adminSearchVotes = document.getElementById("admin-search-votes");
       const adminVotesTbody = document.getElementById("admin-votes-tbody");
 
+      function normCode(val) {
+        return String(val ?? "").trim().toLowerCase();
+      }
+
+      // 將 F.5 Bio 1 / F5 Bio 1 / F.5  Bio 1 統一成可比對鍵值
+      function normGroupKey(val) {
+        return String(val ?? "")
+          .trim()
+          .toLowerCase()
+          .replace(/\./g, "")
+          .replace(/\s+/g, " ");
+      }
+
+      function getStudentByCode(code) {
+        const raw = String(code ?? "").trim();
+        return studentMap.get(raw) || studentMap.get(normCode(raw)) || null;
+      }
+
       function showMessage(text, isError = false, target = messageEl) {
         target.textContent = text;
         target.className = isError ? "status-err" : "status-ok";
@@ -325,8 +350,25 @@
 
       function isElectiveGroupClass(classCode) {
         if (!classCode) return false;
-        if (groupCodeSet.has(classCode)) return true;
-        return !homeClassSet.has(classCode);
+        if (groupCodeNormalizedMap.has(normGroupKey(classCode))) return true;
+        return !homeClassSet.has(normCode(classCode));
+      }
+
+      function extractLessonsPerCycle(record) {
+        if (!record) return null;
+        const candidates = [
+          record.lessons_per_cycle,
+          record.lessons,
+          record.lessons_count,
+          record.cycle_lessons,
+          record.periods_per_cycle,
+          record.periods,
+        ];
+        for (const v of candidates) {
+          const n = Number(v);
+          if (Number.isFinite(n) && n > 0) return n;
+        }
+        return null;
       }
 
       function getEffectiveWeight(recordOrClassCode) {
@@ -334,13 +376,28 @@
           typeof recordOrClassCode === "string"
             ? myTeacherClasses.find((r) => r.class_code === recordOrClassCode)
             : recordOrClassCode;
-        const classCode = record?.class_code || recordOrClassCode || "";
-        const dbWeight = Number(record?.weight);
-        const isElective = isElectiveGroupClass(classCode);
 
-        if (isElective) {
+        const classCode = record?.class_code || recordOrClassCode || "";
+        const teacherCode = normCode(record?.teacher_code || detectedTeacherCode || "");
+        const overrideKey = `${teacherCode}__${normCode(classCode)}`;
+        const dbWeight = Number(record?.weight);
+
+        if (TEACHER_CLASS_WEIGHT_OVERRIDES[overrideKey] !== undefined) {
+          return Math.max(
+            Number.isFinite(dbWeight) ? dbWeight : 0,
+            TEACHER_CLASS_WEIGHT_OVERRIDES[overrideKey]
+          );
+        }
+
+        const lessons = extractLessonsPerCycle(record);
+        if (lessons !== null && lessons >= MIN_LESSONS_FOR_WEIGHT_2) {
+          return Math.max(Number.isFinite(dbWeight) ? dbWeight : 0, 2);
+        }
+
+        if (isElectiveGroupClass(classCode)) {
           return Number.isFinite(dbWeight) && dbWeight > 1 ? dbWeight : 2;
         }
+
         return Number.isFinite(dbWeight) && dbWeight > 0 ? dbWeight : 1;
       }
 
@@ -441,11 +498,24 @@
         allStudents = sRes.data || [];
         teachingGroupStudents = tgsRes.data || [];
 
-        groupCodeSet = new Set(teachingGroupStudents.map((r) => r.group_code).filter(Boolean));
-        homeClassSet = new Set(allStudents.map((s) => s.class_code).filter(Boolean));
+        groupCodeNormalizedMap = new Map();
+        teachingGroupStudents.forEach((r) => {
+          if (!r.group_code) return;
+          const k = normGroupKey(r.group_code);
+          if (!groupCodeNormalizedMap.has(k)) groupCodeNormalizedMap.set(k, new Set());
+          groupCodeNormalizedMap.get(k).add(r.group_code);
+        });
 
-        studentMap = {};
-        allStudents.forEach((s) => { studentMap[s.student_code] = s; });
+        homeClassSet = new Set(allStudents.map((s) => normCode(s.class_code)).filter(Boolean));
+
+        studentMap = new Map();
+        allStudents.forEach((s) => {
+          const raw = String(s.student_code ?? "").trim();
+          if (raw) {
+            studentMap.set(raw, s);
+            studentMap.set(normCode(raw), s);
+          }
+        });
         myVotes = vData || [];
 
         votingDeadline = setData?.value || null;
@@ -459,8 +529,8 @@
 
         // Auto-recognize teacher by email or email initial vs teacher_code
         myTeacherClasses = allTeacherClasses.filter((r) => {
-          const tcCode = (r.teacher_code || "").toLowerCase();
-          const tcEmail = (r.teacher_email || "").toLowerCase();
+          const tcCode = normCode(r.teacher_code);
+          const tcEmail = normCode(r.teacher_email);
           return tcEmail === emailLower || tcCode === emailInitial;
         });
 
@@ -484,9 +554,11 @@
         myTeacherClasses.forEach((c) => {
           const count = myVotes.filter((v) => v.class_code === c.class_code).length;
           const weight = getEffectiveWeight(c);
+          const lessons = extractLessonsPerCycle(c);
+          const lessonText = lessons ? `, ${lessons}L` : "";
           const opt = document.createElement("option");
           opt.value = c.class_code;
-          opt.textContent = `${c.class_code} (Weight: ${weight}${c.is_ct ? ", Class Teacher" : ""}) [${count}/2 voted]`;
+          opt.textContent = `${c.class_code} (Weight: ${weight}${lessonText}${c.is_ct ? ", Class Teacher" : ""}) [${count}/2 voted]`;
           classSelect.appendChild(opt);
         });
         if (prevVal) {
@@ -512,14 +584,22 @@
         weightBadge.textContent = `Weight: ${weight} per vote`;
         weightBadge.classList.remove("hidden");
 
-        const groupRows = teachingGroupStudents.filter((row) => row.group_code === cls);
-        let eligible = [];
+        const targetGroupKey = normGroupKey(cls);
+        const groupRows = teachingGroupStudents.filter(
+          (row) => normGroupKey(row.group_code) === targetGroupKey
+        );
 
+        let eligible = [];
         if (groupRows.length > 0) {
-          const studentCodeSet = new Set(groupRows.map((row) => row.student_code));
-          eligible = allStudents.filter((s) => studentCodeSet.has(s.student_code) && s.eligible);
+          const studentCodeNormSet = new Set(groupRows.map((row) => normCode(row.student_code)));
+          const matched = allStudents.filter((s) => studentCodeNormSet.has(normCode(s.student_code)));
+          eligible = matched.filter((s) => s.eligible !== false);
+          if (eligible.length === 0 && matched.length > 0) {
+            eligible = matched;
+          }
         } else {
-          eligible = allStudents.filter((s) => s.class_code === cls && s.eligible);
+          const matched = allStudents.filter((s) => normCode(s.class_code) === normCode(cls));
+          eligible = matched.filter((s) => s.eligible !== false);
         }
 
         eligible.forEach((s) => {
@@ -603,7 +683,7 @@
         const past = isPastDeadline() && !isAdmin;
         myVotesTbody.innerHTML = "";
         myVotes.forEach((v) => {
-          const s = studentMap[v.candidate_student_code];
+          const s = getStudentByCode(v.candidate_student_code);
           const sLabel = s ? `${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}` : v.candidate_student_code;
           const tr = document.createElement("tr");
           tr.innerHTML = `
@@ -643,7 +723,7 @@
         allVotes = vData || [];
         const homeClasses = [
           ...new Set(
-            allVotes.map((v) => studentMap[v.candidate_student_code]?.class_code || v.class_code)
+            allVotes.map((v) => getStudentByCode(v.candidate_student_code)?.class_code || v.class_code)
           ),
         ].sort();
         const prevFilter = adminFilterClass.value;
@@ -685,7 +765,7 @@
         const agg = {};
 
         allVotes.forEach((v) => {
-          const s = studentMap[v.candidate_student_code];
+          const s = getStudentByCode(v.candidate_student_code);
           const homeClass = s?.class_code || v.class_code;
           if (filterCls && homeClass !== filterCls) return;
 
@@ -715,7 +795,7 @@
 
         adminResultsTbody.innerHTML = "";
         rows.forEach((r) => {
-          const s = studentMap[r.code];
+          const s = getStudentByCode(r.code);
           const sourcesText = [...r.sources].join(", ");
           const tr = document.createElement("tr");
           tr.innerHTML = `
@@ -733,7 +813,7 @@
         const q = adminSearchVotes.value.trim().toLowerCase();
         const filtered = allVotes.filter((v) => {
           if (!q) return true;
-          const s = studentMap[v.candidate_student_code];
+          const s = getStudentByCode(v.candidate_student_code);
           const sName = s ? `${s.name_en || ""} ${s.name_zh || ""}`.toLowerCase() : "";
           const homeClass = (s?.class_code || "").toLowerCase();
           return (
@@ -752,7 +832,7 @@
 
         adminVotesTbody.innerHTML = "";
         filtered.forEach((v) => {
-          const s = studentMap[v.candidate_student_code];
+          const s = getStudentByCode(v.candidate_student_code);
           const sLabel = s ? `${s.seat_no ?? ""} - ${s.name_en || ""} ${s.name_zh || ""}` : v.candidate_student_code;
           const tr = document.createElement("tr");
           tr.innerHTML = `
