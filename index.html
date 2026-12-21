@@ -1,1 +1,138 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>全校操行獎投票系統 (2026-2027)</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 24px 16px 60px;
+        background: #f5f7fa;
+        color: #1f2937;
+      }
+      .card {
+        background: #fff;
+        border-radius: 12px;
+        padding: 20px 24px;
+        margin-bottom: 16px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 24px;
+      }
+      .muted {
+        color: #6b7280;
+        font-size: 14px;
+      }
+      button {
+        background: #2563eb;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        padding: 10px 18px;
+        font-size: 15px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #1d4ed8;
+      }
+      button:disabled {
+        background: #9ca3af;
+        cursor: not-allowed;
+      }
+      button.secondary {
+        background: #e5e7eb;
+        color: #111827;
+      }
+      select {
+        padding: 8px 12px;
+        font-size: 15px;
+        border-radius: 8px;
+        border: 1px solid #d1d5db;
+        min-width: 240px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      .badge {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 13px;
+        background: #dbeafe;
+        color: #1e40af;
+        font-weight: 600;
+      }
+      .status-ok {
+        color: #059669;
+        font-weight: 600;
+      }
+      .status-err {
+        color: #dc2626;
+        font-weight: 600;
+      }
+      .hidden {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>全校操行獎投票系統</h1>
+      <p class="muted">2026-2027 學年・第 1 學期</p>
+    </div>
 
+    <!-- 未登入區 -->
+    <div id="login-card" class="card">
+      <p>請使用學校 Google 帳號登入以進行投票。</p>
+      <button id="btn-login">使用 Google 帳號登入</button>
+    </div>
+
+    <!-- 已登入區 -->
+    <div id="app-card" class="card hidden">
+      <div class="row" style="justify-content: space-between; margin-bottom: 16px;">
+        <div>
+          登入帳號：<strong id="user-email"></strong>
+        </div>
+        <button id="btn-logout" class="secondary">登出</button>
+      </div>
+
+      <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 16px 0;" />
+
+      <div style="margin-bottom: 16px;">
+        <label for="teacher-select"><strong>選擇教師代號（若未自動綁定 Email）：</strong></label><br />
+        <select id="teacher-select" style="margin-top: 6px;">
+          <option value="">載入中...</option>
+        </select>
+      </div>
+
+      <div style="margin-bottom: 16px;">
+        <label for="class-select"><strong>選擇要投票的班別：</strong></label><br />
+        <select id="class-select" style="margin-top: 6px;">
+          <option value="">請先選擇教師</option>
+        </select>
+        <span id="weight-badge" class="badge hidden" style="margin-left: 8px;"></span>
+      </div>
+
+      <div style="margin-bottom: 16px;">
+        <label for="student-select"><strong>選擇候選學生（僅顯示合資格學生）：</strong></label><br />
+        <select id="student-select" style="margin-top: 6px; min-width: 320px;">
+          <option value="">請先選擇班別</option>
+        </select>
+      </div>
+
+      <button id="btn-submit" disabled>送出選票</button>
+      <p id="message" style="margin-top: 12px;"></p>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
