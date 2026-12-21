@@ -355,21 +355,22 @@
       }
 
       function extractLessonsPerCycle(record) {
-        if (!record) return null;
-        const candidates = [
-          record.lessons_per_cycle,
-          record.lessons,
-          record.lessons_count,
-          record.cycle_lessons,
-          record.periods_per_cycle,
-          record.periods,
-        ];
-        for (const v of candidates) {
-          const n = Number(v);
-          if (Number.isFinite(n) && n > 0) return n;
-        }
-        return null;
-      }
+  if (!record) return null;
+  const candidates = [
+    record.max_lesson,
+    record.lessons_per_cycle,
+    record.lessons,
+    record.lessons_count,
+    record.cycle_lessons,
+    record.periods_per_cycle,
+    record.periods,
+  ];
+  for (const v of candidates) {
+    const n = Number(v);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return null;
+}
 
       function getEffectiveWeight(recordOrClassCode) {
         const record =
