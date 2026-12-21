@@ -93,6 +93,7 @@
     <div id="login-card" class="card">
       <p>請使用學校 Google 帳號登入以進行投票。</p>
       <button id="btn-login">使用 Google 帳號登入</button>
+      <p id="login-message" style="margin-top: 12px;"></p>
     </div>
 
     <!-- 已登入區 -->
@@ -107,7 +108,7 @@
       <hr style="border: none; border-top: 1px solid #e5e7eb; margin: 16px 0;" />
 
       <div style="margin-bottom: 16px;">
-        <label for="teacher-select"><strong>選擇教師代號（若未自動綁定 Email）：</strong></label><br />
+        <label for="teacher-select"><strong>選擇教師代號：</strong></label><br />
         <select id="teacher-select" style="margin-top: 6px;">
           <option value="">載入中...</option>
         </select>
@@ -133,6 +134,208 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js"></script>
+    <script>
+      // ===== 請填入你的 Supabase 連線資訊（anon key 可公開，切勿放 service_role key） =====
+      const SUPABASE_URL = "https://nizljjslafbuoxnmotwx.supabase.co";
+      const SUPABASE_ANON_KEY = "請在這裡貼上你的_SUPABASE_ANON_KEY";
+      // =========================================================================
+
+      const { createClient } = window.supabase;
+      const supabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+      const loginCard = document.getElementById("login-card");
+      const appCard = document.getElementById("app-card");
+      const userEmailEl = document.getElementById("user-email");
+      const btnLogin = document.getElementById("btn-login");
+      const btnLogout = document.getElementById("btn-logout");
+      const loginMessageEl = document.getElementById("login-message");
+      const teacherSelect = document.getElementById("teacher-select");
+      const classSelect = document.getElementById("class-select");
+      const studentSelect = document.getElementById("student-select");
+      const weightBadge = document.getElementById("weight-badge");
+      const btnSubmit = document.getElementById("btn-submit");
+      const messageEl = document.getElementById("message");
+
+      let currentUser = null;
+      let allTeacherClasses = [];
+      let myVotes = [];
+
+      function showMessage(text, isError = false, target = messageEl) {
+        target.textContent = text;
+        target.className = isError ? "status-err" : "status-ok";
+      }
+
+      // 顯示網址上的 OAuth 錯誤（若有）
+      const params = new URLSearchParams(window.location.search);
+      const urlErr = params.get("error_description") || params.get("error");
+      if (urlErr) {
+        showMessage("登入回傳錯誤：" + urlErr, true, loginMessageEl);
+      }
+
+      btnLogin.addEventListener("click", async () => {
+        const { error } = await supabaseClient.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: window.location.origin + window.location.pathname,
+          },
+        });
+        if (error) showMessage("登入失敗：" + error.message, true, loginMessageEl);
+      });
+
+      btnLogout.addEventListener("click", async () => {
+        await supabaseClient.auth.signOut();
+        window.location.href = window.location.origin + window.location.pathname;
+      });
+
+      async function loadInitialData() {
+        const [{ data: tcData, error: tcErr }, { data: vData, error: vErr }] = await Promise.all([
+          supabaseClient.from("teacher_classes").select("*").order("teacher_code").order("class_code"),
+          supabaseClient.from("votes").select("*").eq("voter_email", currentUser.email),
+        ]);
+
+        if (tcErr) {
+          showMessage("讀取教師班別失敗：" + tcErr.message, true);
+          return;
+        }
+        if (vErr) {
+          showMessage("讀取已投選票失敗：" + vErr.message, true);
+          return;
+        }
+
+        allTeacherClasses = tcData || [];
+        myVotes = vData || [];
+
+        const teachers = [...new Set(allTeacherClasses.map((r) => r.teacher_code))];
+        teacherSelect.innerHTML = `<option value="">-- 請選擇教師代號 --</option>`;
+        teachers.forEach((t) => {
+          const opt = document.createElement("option");
+          opt.value = t;
+          opt.textContent = t;
+          teacherSelect.appendChild(opt);
+        });
+      }
+
+      teacherSelect.addEventListener("change", () => {
+        const tCode = teacherSelect.value;
+        classSelect.innerHTML = `<option value="">-- 請選擇班別 --</option>`;
+        studentSelect.innerHTML = `<option value="">請先選擇班別</option>`;
+        weightBadge.classList.add("hidden");
+        btnSubmit.disabled = true;
+        messageEl.textContent = "";
+
+        if (!tCode) return;
+
+        const classes = allTeacherClasses.filter((r) => r.teacher_code === tCode);
+        classes.forEach((c) => {
+          const voted = myVotes.some((v) => v.class_code === c.class_code);
+          const opt = document.createElement("option");
+          opt.value = c.class_code;
+          opt.textContent = `${c.class_code}（權重 ${c.weight} 票${c.is_ct ? "・班主任" : ""}）${voted ? " [已投]" : ""}`;
+          classSelect.appendChild(opt);
+        });
+      });
+
+      classSelect.addEventListener("change", async () => {
+        const tCode = teacherSelect.value;
+        const cls = classSelect.value;
+        studentSelect.innerHTML = `<option value="">載入中...</option>`;
+        btnSubmit.disabled = true;
+        messageEl.textContent = "";
+
+        if (!tCode || !cls) {
+          weightBadge.classList.add("hidden");
+          return;
+        }
+
+        const record = allTeacherClasses.find((r) => r.teacher_code === tCode && r.class_code === cls);
+        if (record) {
+          weightBadge.textContent = `本班權重：${record.weight} 票`;
+          weightBadge.classList.remove("hidden");
+        }
+
+        const alreadyVoted = myVotes.find((v) => v.class_code === cls);
+        if (alreadyVoted) {
+          studentSelect.innerHTML = `<option value="">此班別已完成投票</option>`;
+          showMessage(`你已投過 ${cls} 班。`, false);
+          return;
+        }
+
+        const { data: students, error } = await supabaseClient
+          .from("students")
+          .select("student_code, seat_no, name_zh, name_en")
+          .eq("class_code", cls)
+          .eq("eligible", true)
+          .order("seat_no");
+
+        if (error) {
+          showMessage("讀取學生名單失敗：" + error.message, true);
+          return;
+        }
+
+        studentSelect.innerHTML = `<option value="">-- 請選擇候選學生 --</option>`;
+        (students || []).forEach((s) => {
+          const opt = document.createElement("option");
+          opt.value = s.student_code;
+          opt.textContent = `${s.seat_no} - ${s.name_zh} (${s.name_en})`;
+          studentSelect.appendChild(opt);
+        });
+      });
+
+      studentSelect.addEventListener("change", () => {
+        btnSubmit.disabled = !studentSelect.value;
+      });
+
+      btnSubmit.addEventListener("click", async () => {
+        const tCode = teacherSelect.value;
+        const cls = classSelect.value;
+        const stuCode = studentSelect.value;
+        if (!tCode || !cls || !stuCode) return;
+
+        const record = allTeacherClasses.find((r) => r.teacher_code === tCode && r.class_code === cls);
+        const weight = record ? record.weight : 1;
+
+        btnSubmit.disabled = true;
+        const { error } = await supabaseClient.from("votes").insert({
+          voter_email: currentUser.email,
+          class_code: cls,
+          candidate_student_code: stuCode,
+          weight_applied: weight,
+        });
+
+        if (error) {
+          showMessage("送出失敗：" + error.message, true);
+          btnSubmit.disabled = false;
+          return;
+        }
+
+        showMessage(`投票成功！已記錄 ${cls} 班選票（權重 ${weight} 票）。`, false);
+        await loadInitialData();
+        teacherSelect.value = tCode;
+        teacherSelect.dispatchEvent(new Event("change"));
+      });
+
+      async function handleSession(session) {
+        if (session?.user) {
+          currentUser = session.user;
+          userEmailEl.textContent = currentUser.email;
+          loginCard.classList.add("hidden");
+          appCard.classList.remove("hidden");
+          await loadInitialData();
+        } else {
+          currentUser = null;
+          loginCard.classList.remove("hidden");
+          appCard.classList.add("hidden");
+        }
+      }
+
+      // 監聽 OAuth 登入狀態變化（最關鍵：確保跳轉回來後能立刻切換畫面）
+      supabaseClient.auth.onAuthStateChange((_event, session) => {
+        handleSession(session);
+      });
+
+      supabaseClient.auth.getSession().then(({ data: { session } }) => {
+        handleSession(session);
+      });
+    </script>
   </body>
 </html>
