@@ -144,7 +144,7 @@
         <div class="card">
           <h2>Cast Your Votes</h2>
           <p class="muted" style="margin-bottom: 14px;">
-            Each eligible teacher has <strong>2 votes</strong> per eligible class. You may review and edit your votes below before the deadline.
+            Each eligible teacher has <strong>2 votes</strong> per eligible class. Elective/group subject teachers default to <strong>weight 2</strong>. You may review and edit your votes below before the deadline.
           </p>
 
           <div id="unrecognized-warning" class="status-err hidden" style="margin-bottom: 12px;">
@@ -211,15 +211,15 @@
 
         <div class="card">
           <div class="row between">
-            <h2>Results Summary (By Class &amp; Elective)</h2>
+            <h2>Results Summary (By Home Class)</h2>
             <select id="admin-filter-class" style="min-width: 180px;">
-              <option value="">All Classes</option>
+              <option value="">All Home Classes</option>
             </select>
           </div>
           <table>
             <thead>
               <tr>
-                <th>Class / Elective</th>
+                <th>Home Class (Sources)</th>
                 <th>Seat No.</th>
                 <th>Student</th>
                 <th>Ballots</th>
@@ -272,7 +272,9 @@
       let allTeacherClasses = [];
       let myTeacherClasses = [];
       let allStudents = [];
-      let teachingGroupStudents = []; // 新增：存放教學組別名單
+      let teachingGroupStudents = [];
+      let groupCodeSet = new Set();
+      let homeClassSet = new Set();
       let studentMap = {};
       let myVotes = [];
       let allVotes = [];
@@ -319,6 +321,27 @@
       function isPastDeadline() {
         if (!votingDeadline) return false;
         return new Date() > new Date(votingDeadline);
+      }
+
+      function isElectiveGroupClass(classCode) {
+        if (!classCode) return false;
+        if (groupCodeSet.has(classCode)) return true;
+        return !homeClassSet.has(classCode);
+      }
+
+      function getEffectiveWeight(recordOrClassCode) {
+        const record =
+          typeof recordOrClassCode === "string"
+            ? myTeacherClasses.find((r) => r.class_code === recordOrClassCode)
+            : recordOrClassCode;
+        const classCode = record?.class_code || recordOrClassCode || "";
+        const dbWeight = Number(record?.weight);
+        const isElective = isElectiveGroupClass(classCode);
+
+        if (isElective) {
+          return Number.isFinite(dbWeight) && dbWeight > 1 ? dbWeight : 2;
+        }
+        return Number.isFinite(dbWeight) && dbWeight > 0 ? dbWeight : 1;
       }
 
       function updateDeadlineUI() {
@@ -371,34 +394,56 @@
         loadAdminData();
       });
 
+      async function fetchAllRows(table, orderCols = [], selectCols = "*") {
+        const pageSize = 1000;
+        let from = 0;
+        let allRows = [];
+
+        while (true) {
+          let query = supabaseClient.from(table).select(selectCols).range(from, from + pageSize - 1);
+          orderCols.forEach((col) => { query = query.order(col); });
+          const { data, error } = await query;
+          if (error) return { data: null, error };
+          const batch = data || [];
+          allRows = allRows.concat(batch);
+          if (batch.length < pageSize) break;
+          from += pageSize;
+        }
+        return { data: allRows, error: null };
+      }
+
       async function loadInitialData() {
         const emailLower = currentUser.email.toLowerCase();
         const emailInitial = emailLower.split("@")[0];
 
         const [
-          { data: tcData, error: tcErr },
-          { data: sData, error: sErr },
-          { data: tgsData, error: tgsErr }, // 新增查詢教學組別
+          tcRes,
+          sRes,
+          tgsRes,
           { data: setData },
           { data: admData },
           { data: vData, error: vErr },
         ] = await Promise.all([
-          supabaseClient.from("teacher_classes").select("*").order("class_code"),
-          supabaseClient.from("students").select("*").order("class_code").order("seat_no"),
-          supabaseClient.from("teaching_group_students").select("group_code, student_code, home_class"),
+          fetchAllRows("teacher_classes", ["class_code"]),
+          fetchAllRows("students", ["class_code", "seat_no"]),
+          fetchAllRows("teaching_group_students", [], "group_code, student_code, home_class"),
           supabaseClient.from("settings").select("*").eq("key", "voting_deadline").maybeSingle(),
           supabaseClient.from("admin_users").select("email").ilike("email", emailLower).maybeSingle(),
           supabaseClient.from("votes").select("*").ilike("voter_email", emailLower).order("class_code").order("ballot_no"),
         ]);
 
-        if (tcErr) { showMessage("Failed to load classes: " + tcErr.message, true); return; }
-        if (sErr) { showMessage("Failed to load students: " + sErr.message, true); return; }
-        if (tgsErr) { showMessage("Failed to load teaching groups: " + tgsErr.message, true); return; }
+        if (tcRes.error) { showMessage("Failed to load classes: " + tcRes.error.message, true); return; }
+        if (sRes.error) { showMessage("Failed to load students: " + sRes.error.message, true); return; }
+        if (tgsRes.error) { showMessage("Failed to load teaching groups: " + tgsRes.error.message, true); return; }
         if (vErr) { showMessage("Failed to load votes: " + vErr.message, true); return; }
 
-        allTeacherClasses = tcData || [];
-        allStudents = sData || [];
-        teachingGroupStudents = tgsData || [];
+        allTeacherClasses = tcRes.data || [];
+        allStudents = sRes.data || [];
+        teachingGroupStudents = tgsRes.data || [];
+
+        groupCodeSet = new Set(teachingGroupStudents.map((r) => r.group_code).filter(Boolean));
+        homeClassSet = new Set(allStudents.map((s) => s.class_code).filter(Boolean));
+
         studentMap = {};
         allStudents.forEach((s) => { studentMap[s.student_code] = s; });
         myVotes = vData || [];
@@ -438,9 +483,10 @@
         classSelect.innerHTML = `<option value="">-- Select a class --</option>`;
         myTeacherClasses.forEach((c) => {
           const count = myVotes.filter((v) => v.class_code === c.class_code).length;
+          const weight = getEffectiveWeight(c);
           const opt = document.createElement("option");
           opt.value = c.class_code;
-          opt.textContent = `${c.class_code} (Weight: ${c.weight}${c.is_ct ? ", Class Teacher" : ""}) [${count}/2 voted]`;
+          opt.textContent = `${c.class_code} (Weight: ${weight}${c.is_ct ? ", Class Teacher" : ""}) [${count}/2 voted]`;
           classSelect.appendChild(opt);
         });
         if (prevVal) {
@@ -462,12 +508,10 @@
         }
 
         const record = myTeacherClasses.find((r) => r.class_code === cls);
-        if (record) {
-          weightBadge.textContent = `Weight: ${record.weight} per vote`;
-          weightBadge.classList.remove("hidden");
-        }
+        const weight = getEffectiveWeight(record || cls);
+        weightBadge.textContent = `Weight: ${weight} per vote`;
+        weightBadge.classList.remove("hidden");
 
-        // 先檢查是否屬於 teaching_group_students（教學組別）
         const groupRows = teachingGroupStudents.filter((row) => row.group_code === cls);
         let eligible = [];
 
@@ -475,7 +519,6 @@
           const studentCodeSet = new Set(groupRows.map((row) => row.student_code));
           eligible = allStudents.filter((s) => studentCodeSet.has(s.student_code) && s.eligible);
         } else {
-          // 否則照原本方式用原班別 class_code 篩選
           eligible = allStudents.filter((s) => s.class_code === cls && s.eligible);
         }
 
@@ -530,7 +573,7 @@
         }
 
         const record = myTeacherClasses.find((r) => r.class_code === cls);
-        const weight = record ? record.weight : 1;
+        const weight = getEffectiveWeight(record || cls);
         const rows = [];
         if (s1) rows.push({ voter_email: currentUser.email.toLowerCase(), class_code: cls, ballot_no: 1, candidate_student_code: s1, weight_applied: weight });
         if (s2) rows.push({ voter_email: currentUser.email.toLowerCase(), class_code: cls, ballot_no: 2, candidate_student_code: s2, weight_applied: weight });
@@ -546,7 +589,7 @@
           return;
         }
 
-        showMessage(`Saved ${rows.length} vote(s) for ${cls}.`, false);
+        showMessage(`Saved ${rows.length} vote(s) for ${cls} (Weight: ${weight}).`, false);
         await loadInitialData();
         classSelect.value = cls;
         classSelect.dispatchEvent(new Event("change"));
@@ -598,10 +641,14 @@
         }
 
         allVotes = vData || [];
-        const classes = [...new Set(allVotes.map((v) => v.class_code))].sort();
+        const homeClasses = [
+          ...new Set(
+            allVotes.map((v) => studentMap[v.candidate_student_code]?.class_code || v.class_code)
+          ),
+        ].sort();
         const prevFilter = adminFilterClass.value;
-        adminFilterClass.innerHTML = `<option value="">All Classes</option>`;
-        classes.forEach((c) => {
+        adminFilterClass.innerHTML = `<option value="">All Home Classes</option>`;
+        homeClasses.forEach((c) => {
           const opt = document.createElement("option");
           opt.value = c;
           opt.textContent = c;
@@ -635,30 +682,44 @@
 
       function renderAdminResults() {
         const filterCls = adminFilterClass.value;
-        const filtered = filterCls ? allVotes.filter((v) => v.class_code === filterCls) : allVotes;
-        if (filtered.length === 0) {
+        const agg = {};
+
+        allVotes.forEach((v) => {
+          const s = studentMap[v.candidate_student_code];
+          const homeClass = s?.class_code || v.class_code;
+          if (filterCls && homeClass !== filterCls) return;
+
+          const key = `${homeClass}__${v.candidate_student_code}`;
+          if (!agg[key]) {
+            agg[key] = {
+              home_class: homeClass,
+              code: v.candidate_student_code,
+              ballots: 0,
+              total: 0,
+              sources: new Set(),
+            };
+          }
+          agg[key].ballots += 1;
+          agg[key].total += Number(v.weight_applied || 0);
+          agg[key].sources.add(v.class_code);
+        });
+
+        const rows = Object.values(agg).sort((a, b) =>
+          a.home_class.localeCompare(b.home_class) || b.total - a.total
+        );
+
+        if (rows.length === 0) {
           adminResultsTbody.innerHTML = `<tr><td colspan="5" class="muted">No votes recorded.</td></tr>`;
           return;
         }
 
-        const agg = {};
-        filtered.forEach((v) => {
-          const key = `${v.class_code}__${v.candidate_student_code}`;
-          if (!agg[key]) agg[key] = { class_code: v.class_code, code: v.candidate_student_code, ballots: 0, total: 0 };
-          agg[key].ballots += 1;
-          agg[key].total += Number(v.weight_applied || 0);
-        });
-
-        const rows = Object.values(agg).sort((a, b) =>
-          a.class_code.localeCompare(b.class_code) || b.total - a.total
-        );
-
         adminResultsTbody.innerHTML = "";
         rows.forEach((r) => {
           const s = studentMap[r.code];
+          const sourcesText = [...r.sources].join(", ");
           const tr = document.createElement("tr");
           tr.innerHTML = `
-            <td>${r.class_code}</td>
+            <td>${r.home_class} <span class="muted">(${sourcesText})</span></td>
             <td>${s?.seat_no ?? "-"}</td>
             <td>${s ? `${s.name_en || ""} ${s.name_zh || ""}` : r.code}</td>
             <td>${r.ballots}</td>
@@ -674,9 +735,11 @@
           if (!q) return true;
           const s = studentMap[v.candidate_student_code];
           const sName = s ? `${s.name_en || ""} ${s.name_zh || ""}`.toLowerCase() : "";
+          const homeClass = (s?.class_code || "").toLowerCase();
           return (
             v.voter_email.toLowerCase().includes(q) ||
             v.class_code.toLowerCase().includes(q) ||
+            homeClass.includes(q) ||
             v.candidate_student_code.toLowerCase().includes(q) ||
             sName.includes(q)
           );
@@ -714,17 +777,24 @@
         await loadInitialData();
       };
 
+      let isHandlingSession = false;
       async function handleSession(session) {
-        if (session?.user) {
-          currentUser = session.user;
-          userEmailEl.textContent = currentUser.email;
-          loginCard.classList.add("hidden");
-          appWrapper.classList.remove("hidden");
-          await loadInitialData();
-        } else {
-          currentUser = null;
-          loginCard.classList.remove("hidden");
-          appWrapper.classList.add("hidden");
+        if (isHandlingSession) return;
+        isHandlingSession = true;
+        try {
+          if (session?.user) {
+            currentUser = session.user;
+            userEmailEl.textContent = currentUser.email;
+            loginCard.classList.add("hidden");
+            appWrapper.classList.remove("hidden");
+            await loadInitialData();
+          } else {
+            currentUser = null;
+            loginCard.classList.remove("hidden");
+            appWrapper.classList.add("hidden");
+          }
+        } finally {
+          isHandlingSession = false;
         }
       }
 
